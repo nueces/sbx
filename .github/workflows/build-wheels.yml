@@ -1,0 +1,74 @@
+name: Build and verify wheels
+
+on:
+  workflow_call:
+    inputs:
+      source-sha:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          ref: ${{ inputs.source-sha }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.11.30'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.26.5'
+          cache-dependency-path: gateway/go.sum
+      - name: Build and inspect native wheel
+        run: |
+          set -euo pipefail
+          uv build --wheel
+          python .github/scripts/check_wheel.py dist/*.whl
+      - name: Install and run wheel without Go
+        run: |
+          set -euo pipefail
+          uv_bin=$(command -v uv)
+          python_bin=$(command -v python)
+          wheel="$PWD/$(echo dist/*.whl)"
+          export UV_TOOL_DIR="$RUNNER_TEMP/wheel-tools"
+          export UV_TOOL_BIN_DIR="$RUNNER_TEMP/wheel-bin"
+          no_tools=$(mktemp -d)
+          export PATH="$no_tools"
+          "$uv_bin" tool install --no-build --python "$python_bin" "$wheel"
+          "$UV_TOOL_BIN_DIR/sbx" --version
+          "$UV_TOOL_BIN_DIR/mitmdump" --version
+          "$UV_TOOL_BIN_DIR/mitmweb" --version
+          worker=$("$UV_TOOL_DIR/sbx/bin/python" -c 'from sbx.gateway import GATEWAY_WORKER; print(GATEWAY_WORKER)')
+          test -x "$worker"
+          test "$("$worker" 2>&1 || true)" = 'sbx-gateway: --config must be an absolute path'
+      - name: Verify source distribution builds without Go
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          GO=/nonexistent/go uv build --sdist
+          mkdir "$RUNNER_TEMP/sdist"
+          tar -xf dist/*.tar.gz -C "$RUNNER_TEMP/sdist"
+          cd "$RUNNER_TEMP"/sdist/sbx-*
+          test ! -d src/sbx/gateway_runtime/bin
+          test ! -d src/sbx/gateway_runtime/mediator
+          uv build --wheel
+          UV_TOOL_DIR="$RUNNER_TEMP/sdist-tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/sdist-bin" \
+            uv tool install --no-build --python 3.12 dist/*.whl
+          "$RUNNER_TEMP/sdist-bin/sbx" --version
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wheel-${{ matrix.runner }}
+          path: dist/*.whl
+          if-no-files-found: error

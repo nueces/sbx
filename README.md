@@ -14,11 +14,15 @@ Released installation, on the host:
 uv tool install git+https://github.com/nueces/sbx.git@v0.2.5
 ```
 
-For unreleased features, use a local source checkout that contains them. From that repository's root on the host:
+The release workflow publishes platform wheels for Linux amd64 and macOS amd64/arm64, with no Go requirement. When the release instructions list three wheel commands, choose only the command matching your host. Existing `v0.2.5` has no wheel assets and still uses its Git installation command; release tooling switches to wheel URLs with the first wheel-producing release.
+
+For unreleased features, use a local source checkout that contains them. Source installations (including Git URLs and editable installs) require installed Go satisfying `gateway/go.mod` (currently 1.26.5 or newer). The first build may download Go modules, but never a Go compiler. From that repository's root on the host:
 
 ```bash
 uv tool install --editable .
 ```
+
+Each source wheel/editable build compiles the native worker and generates the mediator assets. After editing Go or mediator sources, run `gateway/scripts/build_release_artifacts.sh` to rebuild them. There are no automatic runtime rebuilds or worker freshness checks.
 
 This does not fetch or publish an unreleased tag. Check the installed command before creating a sandbox:
 

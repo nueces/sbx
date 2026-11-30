@@ -11,7 +11,7 @@ The unprivileged supervisor persists after the initiating CLI exits. It owns bou
 counters, authenticated pair replacement, drain/shutdown control, and the worker/mediator lifetime
 channel; QEMU remains owned by the VM lifecycle.
 
-Linux amd64 ships with a prebuilt worker in the Python package. Darwin amd64/arm64 workers are built for release artifacts, but macOS runtime is **unverified** and has weaker confinement than Linux. End users do not need Go.
+Release wheels include one prebuilt worker for Linux amd64 or Darwin amd64/arm64. macOS runtime is **unverified** and has weaker confinement than Linux. Wheel users do not need Go. Git/local source installs require installed Go meeting `gateway/go.mod` (currently 1.26.5 or newer); package builds compile the host worker and generate mediator assets. Automatic compiler downloads are disabled. See [development packaging](development.md#packaging-and-integration-seams).
 
 See the [component diagram](rootless-network-gateway-components.mmd), [manual validation runbook](rootless-network-gateway-manual-validation.md), and [credential guide](network-credentials.md). The credential guide includes an inline request-flow diagram, a supported/unsupported authentication summary, and copyable GitHub/CodeArtifact examples showing how policy IDs, credentials, bindings, fetch timing, and guest headers fit together.
 
@@ -34,7 +34,7 @@ Only the documented development-only Tornado exception is approved; no other dep
 
 The package installation provides mitmproxy and the mediator dependencies from the root lock. Gateway startup uses the installed `sbx` interpreter; it does not invoke uv, download Python or packages, or create a per-VM virtual environment. CPython 3.12 is the supported baseline; newer versions are best effort. Mitmproxy is pinned to the numbered PyPI release 12.3.1. Known Tornado vulnerabilities still block stable release; the documented development-only exception accepts their risk without fixing them. This is not a fresh security clearance. See [dependency upgrades](dependency-upgrade.md).
 
-Installed-file and dependency integrity are left to the package installer and OS. Gateway startup still probes required QEMU capabilities. No source build, compiler, runtime download, TAP/TUN device, sudo, capability, setuid helper, or host firewall rule is part of runtime setup. `SBX_GATEWAY_BIN` remains available for selecting a separately built worker. The mediator always uses the installed `sbx` interpreter and packaged launcher; `mitmdump` resolves through the initiating CLI's normal `PATH` ordering, which the persistent supervisor retains without inheriting any other environment values.
+Installed-file and dependency integrity are left to the package installer and OS. Gateway startup still probes required QEMU capabilities. No runtime compilation, runtime download, TAP/TUN device, sudo, capability, setuid helper, or host firewall rule is part of runtime setup. Source installation requires Go at build time; release wheel installation does not. `SBX_GATEWAY_BIN` remains available for selecting a separately built worker. The mediator always uses the installed `sbx` interpreter and packaged launcher; `mitmdump` resolves through the initiating CLI's normal `PATH` ordering, which the persistent supervisor retains without inheriting any other environment values.
 
 Guest CA installation also writes `/etc/profile.d/sbx-gateway-ca.sh`, defaulting
 `NODE_EXTRA_CA_CERTS` to the public gateway certificate for Node/npm login-shell

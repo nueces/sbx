@@ -5,20 +5,49 @@ import sys
 from pathlib import Path
 
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+\Z")
-MARKER_RE = re.compile(
-    r"(<!-- sbx-release-version -->)v\d+\.\d+\.\d+(<!-- /sbx-release-version -->)"
+MARKER_RE = re.compile(r"<!-- sbx-release-version -->v(\d+\.\d+\.\d+)<!-- /sbx-release-version -->")
+LEGACY_RE = re.compile(
+    r"uv tool install git\+https://github\.com/nueces/sbx\.git@" + MARKER_RE.pattern
 )
+WHEEL_RE = re.compile(r"uv tool install https://github\.com/nueces/sbx/releases/download/[^\s<]+")
+PLATFORMS = ("linux_x86_64", "macosx_12_0_x86_64", "macosx_12_0_arm64")
+
+
+def commands(version: str) -> list[str]:
+    return [
+        f"uv tool install https://github.com/nueces/sbx/releases/download/v{version}/"
+        f"sbx-{version}-py3-none-{platform}.whl"
+        for platform in PLATFORMS
+    ]
 
 
 def bump(version: str, path: Path) -> None:
     if not VERSION_RE.fullmatch(version):
         raise SystemExit("version must match x.y.z")
-
     text = path.read_text(encoding="utf-8")
-    new, count = MARKER_RE.subn(rf"\g<1>v{version}\2", text)
-    if count != 2:
-        raise SystemExit("expected two sbx-release-version markers")
-    path.write_text(new, encoding="utf-8")
+    legacy = list(LEGACY_RE.finditer(text))
+    wheels = list(WHEEL_RE.finditer(text))
+    markers = list(MARKER_RE.finditer(text))
+    if legacy:
+        if len(legacy) != 1 or wheels or len(markers) != 2 or markers[0][1] != markers[1][1]:
+            raise SystemExit("expected one legacy command and matching footer marker")
+        start, end = legacy[0].span()
+    else:
+        if len(wheels) != 3 or len(markers) != 1:
+            raise SystemExit("expected three wheel commands and one footer marker")
+        if [match[0] for match in wheels] != commands(markers[0][1]):
+            raise SystemExit("invalid or mixed-version website wheel commands")
+        start, end = wheels[0].start(), wheels[-1].end()
+        if text[start:end] != '\n<span class="prompt">$</span> '.join(commands(markers[0][1])):
+            raise SystemExit("invalid website install section")
+    install = '\n<span class="prompt">$</span> '.join(commands(version))
+    text = text[:start] + install + text[end:]
+    text, count = MARKER_RE.subn(
+        f"<!-- sbx-release-version -->v{version}<!-- /sbx-release-version -->", text
+    )
+    if count != 1:
+        raise SystemExit("expected one footer version marker")
+    path.write_text(text, encoding="utf-8")
 
 
 if __name__ == "__main__":

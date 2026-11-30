@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
+  "hatchling",
   "pytest>=9.1.1",
   "pytest-cov>=7.1.0",
   "pre-commit>=4.6.0",
@@ -37,6 +38,11 @@ aws-codeartifact = "sbx.gateway_credentials:aws_codeartifact"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sbx"]
+exclude = ["src/sbx/gateway_runtime/bin/**", "src/sbx/gateway_runtime/mediator/**"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/gateway", "/hatch_build.py", "/pyproject.toml", "/README.md", "/LICENSE*"]
+exclude = ["/src/sbx/gateway_runtime/bin", "/src/sbx/gateway_runtime/mediator", "/gateway/sbx-gateway", "**/__pycache__"]
 
 [tool.hatch.build.hooks.custom]
 

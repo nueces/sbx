@@ -43,9 +43,12 @@ def test_bump_version_updates_project_files(
     assert 'name = "other"\nversion = "9.9.9"' in lock
     assert f'name = "sbx"\nversion = "{version}"' in lock
     readme = (tmp_path / "README.md").read_text(encoding="utf-8")
-    readme_version = old_tag if ".dev" in version else version
-    prefix = "git+https://github.com/nueces/sbx.git@v"
-    assert readme == original_readme.replace(prefix + old_tag, prefix + readme_version, 1)
+    if ".dev" in version:
+        assert readme == original_readme
+    else:
+        old = f"uv tool install git+https://github.com/nueces/sbx.git@v{old_tag}"
+        assert readme == original_readme.replace(old, bump_version.release_install(version), 1)
+        assert bump_version.update_install(readme, "2.0.0").count("sbx-2.0.0-py3-none-") == 3
 
 
 @pytest.mark.parametrize("version", ["1.2", "v1.2.3", "1.2.3-rc1"])

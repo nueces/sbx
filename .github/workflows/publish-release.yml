@@ -14,8 +14,28 @@ permissions:
   pull-requests: write
 
 jobs:
-  publish:
+  validate:
     if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v')
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.base.sha }}
+      - run: python .github/scripts/validate_release.py "$BASE_SHA" "$HEAD_SHA" "${HEAD_REF#release/v}"
+
+  wheels:
+    needs: validate
+    uses: ./.github/workflows/build-wheels.yml
+    with:
+      source-sha: ${{ github.event.pull_request.head.sha }}
+
+  publish:
+    needs: wheels
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -29,71 +49,35 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
-      - name: Validate release PR
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Resolve release version
         run: |
           set -euo pipefail
-          version="${HEAD_REF#release/v}"
-          tag="v$version"
-
-          git fetch origin main --tags
-          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-          bad_files="$(echo "$changed" | grep -Ev '^(README.md|pyproject.toml|src/sbx/__init__.py|uv.lock)$' || true)"
-          if [ -n "$bad_files" ]; then
-            echo "release PR contains unexpected files:" >&2
-            echo "$bad_files" >&2
-            exit 1
-          fi
-          counts="$(git diff --numstat "$BASE_SHA" "$HEAD_SHA" | awk '{ added += $1; deleted += $2 } END { print added+0 " " deleted+0 }')"
-          if [ "$counts" != "4 4" ]; then
-            echo "release PR should be exactly 4 insertions and 4 deletions; got $counts" >&2
-            exit 1
-          fi
-
-          bad_init="$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- src/sbx/__init__.py | grep -E '^[+-][^+-]' | grep -Ev '^[+-]__version__ = "[0-9]+\.[0-9]+\.[0-9]+(\.dev[0-9]+)?"$' || true)"
-          if [ -n "$bad_init" ]; then
-            echo "src/sbx/__init__.py may only change __version__" >&2
-            echo "$bad_init" >&2
-            exit 1
-          fi
-
-          bad_pyproject="$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- pyproject.toml | grep -E '^[+-][^+-]' | grep -Ev '^[+-]version = "[0-9]+\.[0-9]+\.[0-9]+(\.dev[0-9]+)?"$' || true)"
-          if [ -n "$bad_pyproject" ]; then
-            echo "pyproject.toml may only change version" >&2
-            echo "$bad_pyproject" >&2
-            exit 1
-          fi
-
-          bad_readme="$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- README.md | grep -E '^[+-][^+-]' | grep -Ev '^[+-]uv tool install git\+https://github\.com/nueces/sbx\.git@v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-          if [ -n "$bad_readme" ]; then
-            echo "README.md may only change the install tag" >&2
-            echo "$bad_readme" >&2
-            exit 1
-          fi
-
-          grep -qx "version = \"$version\"" pyproject.toml
-          grep -qx "__version__ = \"$version\"" src/sbx/__init__.py
-          python .github/scripts/bump_version.py "$version"
-          git diff --exit-code
-
+          tag="${HEAD_REF#release/}"
+          git fetch origin --tags
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "tag already exists: $tag" >&2
             exit 1
           fi
-          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${tag#v}" >> "$GITHUB_ENV"
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Create GitHub release
         run: |
           set -euo pipefail
-          mkdir -p dist/gateway
-          cp src/sbx/gateway_runtime/bin/sbx-gateway-* dist/gateway/
-          tar -C dist -czf "sbx-gateway-artifacts-$RELEASE_TAG.tar.gz" gateway
+          test "$(find dist -name '*.whl' | wc -l)" -eq 3
+          (cd dist && sha256sum *.whl > SHA256SUMS)
           git tag "$RELEASE_TAG"
           git push origin "$RELEASE_TAG"
           gh release create "$RELEASE_TAG" \
             --title "$RELEASE_TAG" \
             --generate-notes \
-            "sbx-gateway-artifacts-$RELEASE_TAG.tar.gz"
+            dist/*.whl dist/SHA256SUMS
 
       - name: Open website release PR
         run: |

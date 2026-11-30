@@ -42,11 +42,11 @@ A stable candidate must pass plain `uv audit --locked` without ignores. Remove t
 From the repository root on the host:
 
 1. Review release notes and the [integration seams](fragile-glue.md), then update only the intended source locks. SmolVM upgrades require explicit compatibility/facade review, not just a lock refresh.
-2. Rebuild all three workers and synchronize all four mediator assets with `gateway/scripts/build_release_artifacts.sh` when their sources/toolchain change. Follow [development validation](development.md#gateway-validation).
+2. Rebuild the host worker and generate the four mediator assets with `gateway/scripts/build_release_artifacts.sh` when their sources/toolchain change. Do not commit generated assets; release CI builds and tests each platform's wheel natively. Follow [development validation](development.md#gateway-validation).
 3. Build a wheel and clean-install its locked dependencies **wheel-only** for each supported target. Execute installed Linux artifacts; record Darwin resolution/build separately from native execution. Verify source/wheel/installed bytes and executable modes.
 4. Run `python .github/scripts/audit_dependencies.py`, Python/mediator/Go/race tests and affected explicit-TCG functional/security integrations. Stable candidates must also pass the unexcepted `uv audit --locked`. Record actual commands, versions, accepted exceptions and failures privately; do not describe an excepted audit as clean or turn unavailable gates into passes.
 5. Repeat required resource/performance/fault/native-platform acceptance when the dependency change affects those paths. Preserve durable admission, destination/TLS identity, no replay and confinement.
 6. Review bundled/transitive licenses, source/notices and image/agent redistribution. Run the image-input checker from [development](development.md#packaging-and-integration-seams) when those pins change.
 7. Run documentation example, lint and diff checks. Keep support labels and installation instructions aligned with the candidate actually validated.
 
-Do not add compilers, runtime downloads, privileged networking, source-build fallbacks or a shared mitmproxy data plane as an incidental dependency upgrade. Keep unresolved gates explicit in the release decision.
+Source installs intentionally require Go; release wheel installs do not. Do not add runtime downloads, privileged networking, silent source-build fallbacks or a shared mitmproxy data plane as an incidental dependency upgrade. Keep unresolved gates explicit in the release decision.

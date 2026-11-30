@@ -21,6 +21,8 @@ wheels/
 # SBX
 .sbx.toml
 gateway/sbx-gateway
+src/sbx/gateway_runtime/bin/
+src/sbx/gateway_runtime/mediator/
 
 # test and data for local tests
 local/
