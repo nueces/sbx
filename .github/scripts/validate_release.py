@@ -12,8 +12,8 @@ FILES = ("README.md", "pyproject.toml", "src/sbx/__init__.py", "uv.lock")
 
 
 def validate(base: str, head: str, version: str) -> None:
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise SystemExit("release version must match x.y.z")
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version):
+        raise SystemExit("release version must match ASCII x.y.z, without leading zeros")
 
     def git(*args: str) -> bytes:
         return subprocess.check_output(["git", "-C", str(ROOT), *args])

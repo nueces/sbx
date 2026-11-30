@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:\.dev\d+)?\Z")
+VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:\.dev(?:0|[1-9][0-9]*))?\Z")
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -50,7 +50,7 @@ def update_install(text: str, version: str) -> str:
 
 def bump(version: str) -> None:
     if not VERSION_RE.fullmatch(version):
-        raise SystemExit("version must match x.y.z or x.y.z.devN")
+        raise SystemExit("version must match ASCII x.y.z or x.y.z.devN, without leading zeros")
 
     readme = ROOT / "README.md"
     updated_readme = (

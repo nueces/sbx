@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION_RE = re.compile(r"\d+\.\d+\.\d+\Z")
+VERSION_RE = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}\Z")
 MARKER_RE = re.compile(r"<!-- sbx-release-version -->v(\d+\.\d+\.\d+)<!-- /sbx-release-version -->")
 LEGACY_RE = re.compile(
     r"uv tool install git\+https://github\.com/nueces/sbx\.git@" + MARKER_RE.pattern
@@ -23,7 +23,7 @@ def commands(version: str) -> list[str]:
 
 def bump(version: str, path: Path) -> None:
     if not VERSION_RE.fullmatch(version):
-        raise SystemExit("version must match x.y.z")
+        raise SystemExit("version must match ASCII x.y.z, without leading zeros")
     text = path.read_text(encoding="utf-8")
     legacy = list(LEGACY_RE.finditer(text))
     wheels = list(WHEEL_RE.finditer(text))

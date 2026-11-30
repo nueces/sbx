@@ -12,7 +12,8 @@ bump_webpage_version = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bump_webpage_version)
 
 
-def test_bump_webpage_version_updates_marked_versions(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", ["0.0.0", "0.3.0", "10.20.30"])
+def test_bump_webpage_version_updates_marked_versions(tmp_path: Path, version: str) -> None:
     page = tmp_path / "index.html"
     page.write_text(
         "uv tool install git+https://github.com/nueces/sbx.git@"
@@ -22,21 +23,27 @@ def test_bump_webpage_version_updates_marked_versions(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    bump_webpage_version.bump("0.3.0", page)
+    bump_webpage_version.bump(version, page)
 
     text = page.read_text(encoding="utf-8")
-    assert text.count("v0.3.0") == 4
+    assert text.count(f"v{version}") == 4
     assert "v0.2.0" not in text
-    assert all(command in text for command in bump_webpage_version.commands("0.3.0"))
+    assert all(command in text for command in bump_webpage_version.commands(version))
     bump_webpage_version.bump("0.4.0", page)
-    assert "0.3.0" not in page.read_text()
+    assert version not in page.read_text()
     assert all(command in page.read_text() for command in bump_webpage_version.commands("0.4.0"))
 
 
-@pytest.mark.parametrize("version", ["1.2", "v1.2.3", "1.2.3-rc1"])
+@pytest.mark.parametrize(
+    "version",
+    ["1.2", "v1.2.3", "1.2.3-rc1", "01.2.3", "1.02.3", "1.2.03", "١.٢.٣", "1.2.3.dev0", "1.2.3\n"],
+)
 def test_bump_webpage_version_rejects_non_x_y_z(version: str, tmp_path: Path) -> None:
-    with pytest.raises(SystemExit):
-        bump_webpage_version.bump(version, tmp_path / "index.html")
+    page = tmp_path / "index.html"
+    page.write_bytes(b"unchanged sentinel\n")
+    with pytest.raises(SystemExit, match="leading zeros"):
+        bump_webpage_version.bump(version, page)
+    assert page.read_bytes() == b"unchanged sentinel\n"
 
 
 @pytest.mark.parametrize("bad", ["version", "duplicate", "order"])

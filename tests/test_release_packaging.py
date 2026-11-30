@@ -36,6 +36,21 @@ def test_install_migration_rejects_mixed_wheels():
         bump.update_install(text, "3.0.0")
 
 
+@pytest.mark.parametrize(
+    "version",
+    ["1.2", "v1.2.3", "1.2.3-rc1", "01.2.3", "1.02.3", "1.2.03", "١.٢.٣", "1.2.3.dev0", "1.2.3\n"],
+)
+def test_release_validator_rejects_bad_version_before_git(version, monkeypatch):
+    validator = load_script("validate_release")
+    monkeypatch.setattr(
+        validator.subprocess,
+        "check_output",
+        lambda *args, **kwargs: pytest.fail("Git must not run"),
+    )
+    with pytest.raises(SystemExit, match="leading zeros"):
+        validator.validate("unused-base", "unused-head", version)
+
+
 def test_release_validator_rejects_unrelated_changes(tmp_path, monkeypatch):
     bump = load_script("bump_version")
     validator = load_script("validate_release")
@@ -103,6 +118,17 @@ def test_check_wheel_rejects_foreign_worker(tmp_path):
     checker = load_script("check_wheel")
     wheel = tmp_path / "sbx-1.0.0-py3-none-linux_x86_64.whl"
     with zipfile.ZipFile(wheel, "w") as output:
+        worker = zipfile.ZipInfo("sbx/gateway_runtime/bin/sbx-gateway-linux-amd64")
+        worker.external_attr = 0o100555 << 16
+        output.writestr(worker, b"fixture worker")
+        for name in ("launch.py", "hardening.py", "sbx_gateway_mediator.py", "sbx_gateway_web.py"):
+            output.writestr(f"sbx/gateway_runtime/mediator/{name}", b"# fixture mediator\n")
+        output.writestr(
+            "sbx-1.0.0.dist-info/WHEEL",
+            "Wheel-Version: 1.0\nRoot-Is-Purelib: false\nTag: py3-none-linux_x86_64\n",
+        )
+    checker.check(wheel)
+    with zipfile.ZipFile(wheel, "a") as output:
         output.writestr("sbx/gateway_runtime/bin/sbx-gateway-darwin-arm64", b"wrong host")
     with pytest.raises(AssertionError):
         checker.check(wheel)
