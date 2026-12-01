@@ -73,6 +73,6 @@ The trade-off is that very deep recursion inside C code could overflow a 1 MiB s
 
 ## Changing a limit
 
-- Change mediator limits in `gateway/mediator/hardening.py`, then run `gateway/scripts/build_release_artifacts.sh` so the packaged copy under `src/sbx/gateway_runtime/` matches. CI rejects a mismatch.
+- Change mediator limits in `gateway/mediator/hardening.py`, then run `gateway/scripts/build_release_artifacts.sh` to regenerate local runtime assets. Wheel builds generate their own copies; never commit them.
 - `gateway/mediator/test_hardening.py` starts 32 allocating threads under the unchanged address-space limit, with a 64 MiB host stack limit so the result does not depend on the machine.
 - If another reservation-only failure appears, prefer raising `RLIMIT_AS` to a pure runaway backstop over adding a third glibc workaround. The supervisor's 512 MiB check remains the real ceiling.

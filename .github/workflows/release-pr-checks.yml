@@ -1,9 +1,5 @@
 name: Release PR checks
 
-# Validates release/v* PRs only change version files and match the branch version.
-# Previous: start-release.yml opens the release PR.
-# Next: publish-release.yml runs after merge.
-
 on:
   pull_request:
     branches: [main]
@@ -16,53 +12,15 @@ jobs:
     if: github.base_ref == 'main' && startsWith(github.head_ref, 'release/v')
     runs-on: ubuntu-latest
     env:
-      BASE_REF: origin/${{ github.base_ref }}
       HEAD_REF: ${{ github.head_ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           fetch-depth: 0
-
-      - name: Validate release bump only
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Validate exact release bump using base scripts
         run: |
           set -euo pipefail
-          git fetch origin main --tags
-          version="${HEAD_REF#release/v}"
-          changed="$(git diff --name-only "$BASE_REF...HEAD")"
-          bad_files="$(echo "$changed" | grep -Ev '^(README.md|pyproject.toml|src/sbx/__init__.py|uv.lock)$' || true)"
-          if [ -n "$bad_files" ]; then
-            echo "release PR contains unexpected files:" >&2
-            echo "$bad_files" >&2
-            exit 1
-          fi
-          counts="$(git diff --numstat "$BASE_REF...HEAD" | awk '{ added += $1; deleted += $2 } END { print added+0 " " deleted+0 }')"
-          if [ "$counts" != "4 4" ]; then
-            echo "release PR should be exactly 4 insertions and 4 deletions; got $counts" >&2
-            exit 1
-          fi
-
-          bad_init="$(git diff --unified=0 "$BASE_REF...HEAD" -- src/sbx/__init__.py | grep -E '^[+-][^+-]' | grep -Ev '^[+-]__version__ = "[0-9]+\.[0-9]+\.[0-9]+(\.dev[0-9]+)?"$' || true)"
-          if [ -n "$bad_init" ]; then
-            echo "src/sbx/__init__.py may only change __version__" >&2
-            echo "$bad_init" >&2
-            exit 1
-          fi
-
-          bad_pyproject="$(git diff --unified=0 "$BASE_REF...HEAD" -- pyproject.toml | grep -E '^[+-][^+-]' | grep -Ev '^[+-]version = "[0-9]+\.[0-9]+\.[0-9]+(\.dev[0-9]+)?"$' || true)"
-          if [ -n "$bad_pyproject" ]; then
-            echo "pyproject.toml may only change version" >&2
-            echo "$bad_pyproject" >&2
-            exit 1
-          fi
-
-          bad_readme="$(git diff --unified=0 "$BASE_REF...HEAD" -- README.md | grep -E '^[+-][^+-]' | grep -Ev '^[+-]uv tool install git\+https://github\.com/nueces/sbx\.git@v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
-          if [ -n "$bad_readme" ]; then
-            echo "README.md may only change the install tag" >&2
-            echo "$bad_readme" >&2
-            exit 1
-          fi
-
-          grep -qx "version = \"$version\"" pyproject.toml
-          grep -qx "__version__ = \"$version\"" src/sbx/__init__.py
-          python .github/scripts/bump_version.py "$version"
-          git diff --exit-code
+          base=$(git merge-base HEAD "$HEAD_SHA")
+          python .github/scripts/validate_release.py "$base" "$HEAD_SHA" "${HEAD_REF#release/v}"

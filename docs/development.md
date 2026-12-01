@@ -39,7 +39,7 @@ UV_PROJECT_ENVIRONMENT=local/test-venv uv run --extra dev pytest --no-cov gatewa
 GOTOOLCHAIN=local go -C gateway test ./...
 ```
 
-The build script rebuilds all three workers and synchronizes four mediator assets. Production workers are pure Go (`CGO_ENABLED=0`) so all-thread confinement remains valid. Cross-building Darwin is not native macOS acceptance.
+The build script rebuilds the host worker and generates four mediator assets from `gateway/mediator/`. Run it after Go or mediator edits in an editable checkout. Generated files under `src/sbx/gateway_runtime/bin/` and `mediator/` are ignored, not committed. Production workers are pure Go (`CGO_ENABLED=0`) so all-thread confinement remains valid. Release CI builds native platform wheels separately; startup smoke checks are not full macOS VM acceptance.
 
 Race tests need a host C compiler and libc development headers. Use native temporary storage if the workspace/shared filesystem rejects writable mmap; never disable tests or hardening to bypass that limitation:
 
@@ -92,7 +92,9 @@ Resource snapshots do not establish an hour-long plateau. A short smoke does not
 
 ## Packaging and integration seams
 
-`hatch_build.py` fails the build if a packaged worker is missing or not executable; it never changes file modes. Shared worktrees may not expose the executable bit correctly. Execute the clean-installed worker and mediator, verify asset parity, and do not infer installability from a source inspection.
+Intel macOS uses the [manual local cryptography build](install-intel-macos.md). Native CI builds it only in runner temporary storage and installs with an explicit local override; it is never uploaded or bundled. Linux/Apple Silicon use upstream wheels. The Intel source-build gate remains pending until that job passes.
+
+`hatch_build.py` compiles the native worker on every wheel build, including editable installs, and explicitly includes its generated assets. Source installs require installed Go meeting `gateway/go.mod`; `GOTOOLCHAIN=local` prevents compiler downloads. Worker mode is `0555`; wheels have platform-specific `py3-none` tags. Building an sdist needs no Go, but installing it does. Release wheel installs need no Go and perform no gateway download. Execute clean-installed worker and mediator entry points; source inspection alone does not establish installability.
 
 The [fragile-glue ledger](fragile-glue.md) names private upstream APIs and exit conditions. Check changes to pinned SmolVM/Moby/kernel inputs and notices:
 
@@ -112,4 +114,4 @@ This read-only checker reports changed inputs; it never updates executable pins 
 - Keep one authoritative explanation per subject and link to it. Runtime, build, test and observation privileges are different subjects.
 - Keep proposals, campaign histories, raw evidence and local backlog outside user instructions. Describe implemented behavior in present tense; distinguish tested, unverified and blocked.
 - Extend the existing fast documentation tests for links/anchors, configuration fragments and literal CLI parsing. Never blindly execute shell blocks, network calls or cleanup examples.
-- Preserve the release automation's single tagged README installation line. Documentation for the current checkout must not claim an unpublished feature is in an older tag.
+- Preserve the release automation's recognized README install section: one legacy Git command or three ordered platform wheel commands. Documentation for the current checkout must not claim an unpublished feature is in an older tag.

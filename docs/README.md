@@ -4,6 +4,8 @@ These pages describe the current source checkout. Start with [installation and t
 
 ## Using sbx
 
+- [Manual Intel macOS installation and local cryptography build](install-intel-macos.md)
+
 - [Sandbox lifecycle, project context and recovery](ergonomics.md)
 - [Build and run the agent-neutral image](build-local-debian-pi-image.md)
 - [Organize a working area and Pi state](project-organization.md)

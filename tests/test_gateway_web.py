@@ -69,14 +69,6 @@ def test_web_launcher_preserves_generation_and_audit_transport(tmp_path: Path) -
         os.close(ack_write)
 
 
-def test_mediator_runtime_copies_match() -> None:
-    root = Path(__file__).resolve().parents[1]
-    for name in ("launch.py", "hardening.py", "sbx_gateway_mediator.py", "sbx_gateway_web.py"):
-        assert (root / "gateway/mediator" / name).read_bytes() == (
-            root / "src/sbx/gateway_runtime/mediator" / name
-        ).read_bytes()
-
-
 def test_audit_event_is_not_truncated_at_log_limit(tmp_path: Path) -> None:
     config = gateway.parse_config({"network": {}})
     assert config is not None

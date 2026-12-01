@@ -2,6 +2,8 @@
 
 This page covers implementation boundaries and specialized stability validation. Shared setup/build/test commands live in [development](../docs/development.md#gateway-validation); user policy, support and audit semantics live in the [gateway guide](../docs/rootless-network-gateway.md). Check [dependency upgrade gates](../docs/dependency-upgrade.md) before changing pins. Cross-builds and wheel resolution do not establish native macOS execution.
 
+Source wheel/editable builds compile the host worker with installed Go and generate mediator copies. After local Go or mediator edits, run `gateway/scripts/build_release_artifacts.sh` from the repository root. Generated runtime assets are ignored; release CI builds platform wheels instead of committing binaries.
+
 ## Runtime boundaries
 
 Each VM has a persistent unprivileged supervisor and separate worker/mediator pair. QEMU belongs to the VM lifecycle. No production gateway path needs sudo, host capabilities, TAP or firewall changes. Privileged **test setup and observation** are separate and documented in the development guide.
