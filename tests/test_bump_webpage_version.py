@@ -13,7 +13,10 @@ spec.loader.exec_module(bump_webpage_version)
 
 
 @pytest.mark.parametrize("version", ["0.0.0", "0.3.0", "10.20.30"])
-def test_bump_webpage_version_updates_marked_versions(tmp_path: Path, version: str) -> None:
+@pytest.mark.parametrize("install_format", ["git", "bare-wheels", "intel-wheels"])
+def test_bump_webpage_version_updates_marked_versions(
+    tmp_path: Path, version: str, install_format: str
+) -> None:
     page = tmp_path / "index.html"
     page.write_text(
         "uv tool install git+https://github.com/nueces/sbx.git@"
@@ -23,14 +26,26 @@ def test_bump_webpage_version_updates_marked_versions(tmp_path: Path, version: s
         encoding="utf-8",
     )
 
+    if install_format != "git":
+        commands = bump_webpage_version.commands("0.2.0")
+        if install_format == "bare-wheels":
+            commands = [
+                command.replace(bump_webpage_version.INTEL_OPTIONS, "") for command in commands
+            ]
+        page.write_text(
+            '\n<span class="prompt">$</span> '.join(commands)
+            + "\n<!-- sbx-release-version -->v0.2.0<!-- /sbx-release-version -->"
+        )
     bump_webpage_version.bump(version, page)
 
     text = page.read_text(encoding="utf-8")
     assert text.count(f"v{version}") == 4
     assert "v0.2.0" not in text
+    assert text.count(bump_webpage_version.INTEL_NOTE) == 1
     assert all(command in text for command in bump_webpage_version.commands(version))
     bump_webpage_version.bump("0.4.0", page)
     assert version not in page.read_text()
+    assert page.read_text().count(bump_webpage_version.INTEL_NOTE) == 1
     assert all(command in page.read_text() for command in bump_webpage_version.commands("0.4.0"))
 
 

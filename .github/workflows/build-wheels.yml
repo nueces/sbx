@@ -36,6 +36,26 @@ jobs:
           set -euo pipefail
           uv build --wheel
           python .github/scripts/check_wheel.py dist/*.whl
+      - name: Build local Intel cryptography dependency (never uploaded)
+        if: matrix.runner == 'macos-15-intel'
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          brew install openssl@3 rust
+          python --version
+          rustc --version
+          export OPENSSL_DIR="$(brew --prefix openssl@3)"
+          "$OPENSSL_DIR/bin/openssl" version
+          export OPENSSL_STATIC=1
+          export MACOSX_DEPLOYMENT_TARGET=15.0
+          requirement=$(python -c 'import tomllib; deps=tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; pins=[d for d in deps if d.startswith("cryptography==")]; assert len(pins)==1; print(pins[0])')
+          directory=$(mktemp -d "$RUNNER_TEMP/cryptography.XXXXXX")
+          UV_NO_CACHE=1 uvx --python "$(command -v python)" --from pip pip wheel --no-cache-dir --no-deps \
+            --no-binary cryptography --wheel-dir "$directory" "$requirement"
+          wheels=("$directory"/cryptography-*.whl)
+          test "${#wheels[@]}" -eq 1 && test -s "${wheels[0]}"
+          echo "SBX_CRYPTOGRAPHY_WHEEL=${wheels[0]}" >> "$GITHUB_ENV"
+          echo "SBX_CRYPTOGRAPHY_VERSION=${requirement#cryptography==}" >> "$GITHUB_ENV"
       - name: Install and run wheel without Go
         run: |
           set -euo pipefail
@@ -44,15 +64,28 @@ jobs:
           wheel="$PWD/$(echo dist/*.whl)"
           export UV_TOOL_DIR="$RUNNER_TEMP/wheel-tools"
           export UV_TOOL_BIN_DIR="$RUNNER_TEMP/wheel-bin"
+          dependency=()
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = "macOS/X64" ]; then
+            dependency=(--with "${SBX_CRYPTOGRAPHY_WHEEL:?}")
+            # Keep the local dependency out of any shared uv Actions cache.
+            export UV_NO_CACHE=1
+          fi
           no_tools=$(mktemp -d)
           export PATH="$no_tools"
-          "$uv_bin" tool install --no-build --python "$python_bin" "$wheel"
+          # Bash 3.2 on macOS treats an empty array as unbound under set -u.
+          "$uv_bin" tool install --no-build --python "$python_bin" ${dependency[@]+"${dependency[@]}"} "$wheel"
           "$UV_TOOL_BIN_DIR/sbx" --version
           "$UV_TOOL_BIN_DIR/mitmdump" --version
           "$UV_TOOL_BIN_DIR/mitmweb" --version
           worker=$("$UV_TOOL_DIR/sbx/bin/python" -c 'from sbx.gateway import GATEWAY_WORKER; print(GATEWAY_WORKER)')
           test -x "$worker"
           test "$("$worker" 2>&1 || true)" = 'sbx-gateway: --config must be an absolute path'
+          if [ "$RUNNER_OS/$RUNNER_ARCH" = "macOS/X64" ]; then
+            tool_python="$UV_TOOL_DIR/sbx/bin/python"
+            "$tool_python" .github/scripts/check_intel_cryptography.py "$SBX_CRYPTOGRAPHY_WHEEL" "$SBX_CRYPTOGRAPHY_VERSION"
+            "$uv_bin" pip install --python "$tool_python" --only-binary :all: pytest
+            "$tool_python" -m pytest -o addopts= tests/test_gateway_ca.py -k 'ca_state or two_vm_ca'
+          fi
       - name: Verify source distribution builds without Go
         if: runner.os == 'Linux'
         run: |
@@ -70,5 +103,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: wheel-${{ matrix.runner }}
-          path: dist/*.whl
+          path: dist/sbx-*.whl
           if-no-files-found: error

@@ -70,7 +70,7 @@ jobs:
       - name: Create GitHub release
         run: |
           set -euo pipefail
-          test "$(find dist -name '*.whl' | wc -l)" -eq 3
+          python .github/scripts/check_wheel.py dist "$RELEASE_VERSION"
           (cd dist && sha256sum *.whl > SHA256SUMS)
           git tag "$RELEASE_TAG"
           git push origin "$RELEASE_TAG"

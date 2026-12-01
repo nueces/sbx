@@ -11,7 +11,7 @@ The current checkout pins SmolVM 0.0.28, mitmproxy 12.3.1, Cryptography 50.0.2 a
 These are **dated findings**, not a newly executed audit or a claim that an installed dependency is exploitable in every gateway path:
 
 - **Last recorded check, 2026-11-11:** mitmproxy 12.3.1 constrains Tornado to `>=6.5.0,<=6.5.10`, while GHSA-pw9p-v7r6-gx4p, GHSA-r4j5-9xpp-3985 and GHSA-pcg2-g6cj-q92c list fixes in Tornado 6.6. No approved compatible resolution is recorded here.
-- **Last recorded check, 2026-11-11:** Cryptography 50.0.2 lacked a Darwin amd64 wheel. The older universal2 release had known security findings; a vulnerable downgrade or source-build fallback was not approved. Linux amd64/Darwin arm64 resolution evidence does not clear Intel macOS.
+- Cryptography 50.0.2 has no upstream Darwin amd64 wheel; upstream Intel macOS support ended in version 49. The owner approved an [explicit local Intel build](install-intel-macos.md), tested by native CI before acceptance, without publishing cryptography ourselves or changing its pin. This is not permission for a vulnerable downgrade, implicit source-build fallback, skipped platform check or redistribution. Native validation of the manual recipe is pending; Linux/ARM results do not clear it.
 - Native macOS execution, licensing/source/notices and booted-image validation are separate from version resolution. See the [support boundary](rootless-network-gateway.md#support-and-prerequisites).
 
 Recheck advisories, upstream constraints and target wheels for the actual proposed candidate. Do not suppress unapproved findings, force conflicting metadata, silently drop a platform or weaken CI to obtain a pass. Any other exception, mitigation or fork needs a separate explicit review.

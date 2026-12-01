@@ -92,6 +92,8 @@ Resource snapshots do not establish an hour-long plateau. A short smoke does not
 
 ## Packaging and integration seams
 
+Intel macOS uses the [manual local cryptography build](install-intel-macos.md). Native CI builds it only in runner temporary storage and installs with an explicit local override; it is never uploaded or bundled. Linux/Apple Silicon use upstream wheels. The Intel source-build gate remains pending until that job passes.
+
 `hatch_build.py` compiles the native worker on every wheel build, including editable installs, and explicitly includes its generated assets. Source installs require installed Go meeting `gateway/go.mod`; `GOTOOLCHAIN=local` prevents compiler downloads. Worker mode is `0555`; wheels have platform-specific `py3-none` tags. Building an sdist needs no Go, but installing it does. Release wheel installs need no Go and perform no gateway download. Execute clean-installed worker and mediator entry points; source inspection alone does not establish installability.
 
 The [fragile-glue ledger](fragile-glue.md) names private upstream APIs and exit conditions. Check changes to pinned SmolVM/Moby/kernel inputs and notices:

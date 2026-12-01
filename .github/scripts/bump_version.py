@@ -17,15 +17,19 @@ def replace_once(path: Path, pattern: str, repl: str) -> None:
 
 
 PLATFORMS = ("linux_x86_64", "macosx_12_0_x86_64", "macosx_12_0_arm64")
+INTEL_OPTIONS = '--no-build --with "${SBX_CRYPTOGRAPHY_WHEEL:?}" '
 INSTALL_RE = re.compile(
-    r"^uv tool install (?:git\+https://github\.com/nueces/sbx\.git@v\S+|https://github\.com/nueces/sbx/releases/download/\S+)$",
+    r"^uv tool install (?:git\+https://github\.com/nueces/sbx\.git@v\S+|"
+    r'(?:--no-build --with "\$\{SBX_CRYPTOGRAPHY_WHEEL:\?\}" )?'
+    r"https://github\.com/nueces/sbx/releases/download/\S+)$",
     re.MULTILINE,
 )
 
 
 def release_install(version: str) -> str:
     return "\n".join(
-        f"uv tool install https://github.com/nueces/sbx/releases/download/v{version}/"
+        f"uv tool install {INTEL_OPTIONS if platform == 'macosx_12_0_x86_64' else ''}"
+        f"https://github.com/nueces/sbx/releases/download/v{version}/"
         f"sbx-{version}-py3-none-{platform}.whl"
         for platform in PLATFORMS
     )
@@ -43,7 +47,10 @@ def update_install(text: str, version: str) -> str:
             raise SystemExit("invalid legacy install command")
     else:
         found = re.search(r"/download/v(\d+\.\d+\.\d+)/", old)
-        if found is None or old != release_install(found[1]):
+        if found is None or old not in (
+            release_install(found[1]),
+            release_install(found[1]).replace(INTEL_OPTIONS, ""),
+        ):
             raise SystemExit("invalid or mixed-version wheel install commands")
     return text[: matches[0].start()] + release_install(version) + text[matches[-1].end() :]
 

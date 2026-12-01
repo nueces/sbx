@@ -24,7 +24,7 @@ This guide describes the current development checkout. Gateway support is absent
 | Linux amd64 | Functional gateway and isolated TCG tests have passed. This is not blanket release or long-duration acceptance. |
 | macOS amd64 / arm64 | Workers cross-build; native runtime and weaker Darwin confinement remain unverified. |
 | Dependency security | Tornado advisories remain unfixed. Four CI-reported IDs have a user-approved development-only exception; stable versions retain the full audit gate. See [exception scope and upgrade gates](dependency-upgrade.md#experimental-audit-exception). |
-| Intel macOS installation | Last checked 2026-11-11: the locked secure Cryptography release lacked a wheel. Cross-building Go does not clear this gate. |
+| Intel macOS installation | Requires an [explicit local cryptography build](install-intel-macos.md) with Rust, Xcode tools and OpenSSL; native validation is pending. We do not publish that wheel. Cross-building Go does not clear this gate. |
 | Reliability / performance | Fresh complete final-artifact long-soak and reference-performance acceptance remain open. A functional smoke or bounded RSS snapshot is not full acceptance; a small stable thread increase is not itself proof of a leak. |
 | Distribution / images | Licensing/notices decisions and manual booted-image Landlock verification remain separate gates. |
 
@@ -294,7 +294,7 @@ Guest-facing policy/credential denials now use HTTP 403 with a fixed empty body.
 ## Release checklist
 
 1. Build Linux amd64 and Darwin amd64/arm64 workers.
-2. Verify the root lock resolves wheel-only for supported Linux and Darwin targets. Apply the [documented audit policy](dependency-upgrade.md#experimental-audit-exception); stable candidates must pass `uv audit --locked` without exceptions.
+2. Verify wheel-only dependency installation for supported Linux and Darwin targets. Intel macOS requires the explicitly built local cryptography wheel from the [manual procedure](install-intel-macos.md), not a relaxed pin or silent fallback. Apply the [documented audit policy](dependency-upgrade.md#experimental-audit-exception); stable candidates must pass `uv audit --locked` without exceptions.
 3. Run the fast, mediator, Go/race and explicit-TCG integration checks in [development](development.md), then the [operator smoke](rootless-network-gateway-manual-validation.md). Record long-duration/performance and native-platform results separately; missing required results remain open.
 4. Run help/completion/doc example parse checks, tests, ruff, Go tests, audits, and `git diff --check`.
 5. Record macOS as unverified unless it was actually run.
