@@ -119,10 +119,18 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
         runtime.debug(f"loading config: {path}")
         layer = _read_toml(path)
         sbx = _section(layer, "sbx")
-        try:
-            guest_setup.validate_env_entries(_list_value(sbx.get("env"), key="[sbx].env"))
-        except ConfigError as exc:
-            raise ConfigError(f"{path}: {exc}") from None
+        if "env" in sbx:
+            try:
+                entries = _list_value(sbx["env"], key="[sbx].env")
+                guest_setup.validate_env_entries(entries)
+            except ConfigError as exc:
+                raise ConfigError(f"{path}: {exc}") from None
+            if entries:
+                inherited = _sbx_config(config).get("env", [])
+                by_destination = {entry.partition("=")[0]: entry for entry in inherited}
+                by_destination.update((entry.partition("=")[0], entry) for entry in entries)
+                entries = list(by_destination.values())
+            sbx["env"] = entries
         # Normalize each layer before merging so inherited paths keep their own base.
         for key in ("project_path", "image"):
             if sbx.get(key) is not None:
@@ -1092,6 +1100,8 @@ def _project_config_values(
         if key in inherited
     }
     values.update(name=vm_name, agent=agent)
+    if getattr(args, "env", None) is not None:
+        values["env"] = list(dict.fromkeys(args.env))
     for key in (
         "image",
         "memory",
@@ -1101,7 +1111,6 @@ def _project_config_values(
         "run_user",
         "mount",
         "writable_mounts",
-        "env",
         "runtime_install",
         "auth_port",
         "auth_provider",

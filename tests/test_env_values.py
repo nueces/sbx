@@ -176,11 +176,55 @@ def test_load_validates_syntax_without_resolving_host(project, monkeypatch, entr
     monkeypatch.setattr(
         guest_setup, "resolve_env_entries", lambda *args: pytest.fail("must not resolve at load")
     )
-    assert cli.load_config()["sbx"]["env"] == entries
+    assert cli.load_config()["sbx"]["env"] == ([entries] if isinstance(entries, str) else entries)
+
+
+def test_environment_layer_precedence_and_reset(project, monkeypatch, tmp_path):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=lower", "KEEP", "DUP=old"]\nruntime_install=["pi"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    project.configure(["TOKEN=${LAYER_MISSING}", "PROJECT=yes"], 'runtime_install=["codex"]\n')
+    override = tmp_path / "override.toml"
+    override.write_text('[sbx]\nenv=["DUP", "EXTRA=yes"]\n')
+    monkeypatch.delenv("LAYER_MISSING", raising=False)
+    cfg = cli.load_config(str(override))["sbx"]
+    assert cfg["env"] == ["TOKEN=${LAYER_MISSING}", "KEEP", "DUP", "PROJECT=yes", "EXTRA=yes"]
+    assert cli._resolve_env_selection(cfg)["TOKEN"] is None
+    assert cfg["runtime_install"] == ["codex"]
+    project.configure([])
+    assert cli.load_config()["sbx"]["env"] == []
+    assert cli.load_config(str(override))["sbx"]["env"] == ["DUP", "EXTRA=yes"]
+    project.config.write_text('[sbx]\nname="vm1"\n')
+    assert cli.load_config()["sbx"]["env"] == ["TOKEN=lower", "KEEP", "DUP=old"]
+
+
+@pytest.mark.parametrize("selection", [None, ["SOURCE", "SOURCE"]])
+def test_write_config_does_not_copy_inherited_environment(
+    project, tmp_path, monkeypatch, selection
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=${SOURCE}"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("SOURCE", "never-persist-this")
+    project.config.unlink()
+    args = SimpleNamespace(write_config=True, env=selection)
+    values = cli._project_config_values(args, cli.load_config(), vm_name="vm1", agent="pi")
+    cli._write_project_config_values(project.config, values)
+    expected = ["TOKEN=${SOURCE}", "SOURCE"] if selection else ["TOKEN=${SOURCE}"]
+    assert cli.load_config()["sbx"]["env"] == expected
+    text = project.config.read_text()
+    assert "TOKEN" not in text and "never-persist-this" not in text
+    assert ('env = ["SOURCE"]' in text) == bool(selection)
+    project.configure([])
+    cli._write_project_config_values(project.config, values)
+    assert cli.load_config()["sbx"]["env"] == []
 
 
 @pytest.mark.parametrize("action", ["run", "create", "recreate", "shell"])
-def test_commands_resolve_configured_values(project, host_env, action):
+def test_commands_resolve_configured_values(project, host_env, action, monkeypatch, tmp_path):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["INHERITED=yes", "X=overridden"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
     project.configure(["X=literal", "TOKEN=${SOURCE}", "EMPTY=", "MISSING"])
     flags = ["--force"] if action == "recreate" else []
     if action == "shell":
@@ -193,6 +237,7 @@ def test_commands_resolve_configured_values(project, host_env, action):
         )
     assert cli.main([action, *flags]) == 0
     assert project.posts[-1]["env_values"] == {
+        "INHERITED": "yes",
         "X": "literal",
         "TOKEN": "host-secret",
         "EMPTY": "",
@@ -200,10 +245,28 @@ def test_commands_resolve_configured_values(project, host_env, action):
     }
 
 
-def test_cli_selection_replaces_config_and_allows_repeated_names(project, host_env):
+def test_cli_selection_replaces_config_and_allows_repeated_names(
+    project, host_env, monkeypatch, tmp_path
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["INHERITED=yes"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
     project.configure(["X=literal", "TOKEN=${SOURCE}"])
     assert cli.main(["run", "--env", "EMPTY", "--env", "EMPTY"]) == 0
     assert project.posts[-1]["env_values"] == {"EMPTY": ""}
+
+
+def test_inherited_environment_cannot_collide_with_gateway_managed_names(
+    project, monkeypatch, tmp_path, capsys
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["SBX_NETWORK_CREDENTIAL_NAMES=hidden-value"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    project.configure(["APP_MODE=development"], "[network]\n")
+    assert cli.main(["run"]) == 2
+    error = capsys.readouterr().err
+    assert "collides" in error and "hidden-value" not in error
+    assert project.calls == project.posts == []
 
 
 def test_preset_and_post_setup_share_snapshot_but_next_invocation_refreshes(

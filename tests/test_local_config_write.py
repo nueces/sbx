@@ -251,7 +251,7 @@ def test_existing_local_config_still_adds_only_missing_values(local_project):
 
 @pytest.mark.parametrize("action", ["run", "create", "recreate"])
 @pytest.mark.parametrize("entries", ["TOKEN=${SOURCE}", ["TOKEN=${SOURCE}", "X=a\nb\rc", "EMPTY="]])
-def test_inherited_env_entries_are_saved_without_resolving_references(
+def test_inherited_env_entries_are_used_but_not_saved(
     local_project,
     monkeypatch,
     action,
@@ -264,7 +264,7 @@ def test_inherited_env_entries_are_saved_without_resolving_references(
     flags = ["--force"] if action == "recreate" else []
     assert cli.main([action, "local-vm", "--write-config", "--no-attach", *flags]) == 0
     local = project.child / ".sbx.toml"
-    assert cli.load_config()["sbx"]["env"] == entries
+    assert "env" not in cli.load_config()["sbx"]
     assert "RESOLVED_SECRET_SENTINEL" not in local.read_text()
     assert project.source.read_text() == original
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"

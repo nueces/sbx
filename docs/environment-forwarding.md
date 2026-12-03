@@ -41,6 +41,30 @@ names remain accepted. `sbx shell` reads configuration only and has no `--env` f
 
 This mechanism puts actual selected values in the guest and may persist them there. For host-only credentials substituted into authorized HTTPS, use [network credentials](network-credentials.md) instead. [OAuth callback tunnels](auth-ports.md) merely forward traffic; they do not retrieve either kind of credential.
 
+## Configuration layers
+
+sbx loads `~/.config/sbx/config.toml`, the nearest `.sbx.toml`, and any `--config`
+file in that order. For `[sbx].env` only, omitting the key inherits the current
+selection, `env = []` clears it, and a nonempty list merges by guest destination
+name. A higher-layer entry replaces the matching entry in place; new names append
+in the order listed. A winning reference to a missing host variable unsets that
+guest destination; it does not fall back to the earlier entry. Other lists still
+replace rather than merge.
+
+**Upgrade warning:** A nonempty project list used to replace user defaults. It
+can now inherit credentials that it previously excluded. Review user defaults
+before upgrading and put sensitive entries only in projects that need them. Use
+`env = []` to clear the configured selection, `sbx run --env NAME` to select only
+explicit names for one run, or add entries with a higher `--config` layer after a
+reset. Clearing the selection does not erase values already stored in a guest.
+
+`--write-config` does not copy inherited environment entries into a new project
+file and does not overwrite an existing `env` key. If it records explicit
+`--env` names, that saved list merges on later runs like any other project list;
+only the CLI flag itself replaces the full selection for the current run. If the
+new file shadows an ancestor `.sbx.toml`, that ancestor is no longer loaded;
+move any entries you still need into the new file.
+
 ## Validation and compatibility
 
 Each loaded configuration file is validated before merging, even if a later file
