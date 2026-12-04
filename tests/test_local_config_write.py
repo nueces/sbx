@@ -1,3 +1,4 @@
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -250,21 +251,149 @@ def test_existing_local_config_still_adds_only_missing_values(local_project):
 
 
 @pytest.mark.parametrize("action", ["run", "create", "recreate"])
-@pytest.mark.parametrize("entries", ["TOKEN=${SOURCE}", ["TOKEN=${SOURCE}", "X=a\nb\rc", "EMPTY="]])
-def test_inherited_env_entries_are_saved_without_resolving_references(
-    local_project,
-    monkeypatch,
-    action,
-    entries,
-):
+def test_inherited_env_entries_are_used_but_not_saved(local_project, monkeypatch, action):
     project = local_project
     monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
-    original = project.source.read_text() + "env=" + cli._toml_value(entries) + "\n"
+    original = project.source.read_text() + 'env=["TOKEN=${SOURCE}"]\n'
     project.source.write_text(original)
     flags = ["--force"] if action == "recreate" else []
     assert cli.main([action, "local-vm", "--write-config", "--no-attach", *flags]) == 0
     local = project.child / ".sbx.toml"
-    assert cli.load_config()["sbx"]["env"] == entries
+    assert "env" not in cli.load_config()["sbx"]
     assert "RESOLVED_SECRET_SENTINEL" not in local.read_text()
     assert project.source.read_text() == original
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"
+
+
+@pytest.mark.parametrize("reset_at", [None, "child", "parent", "override", "override-existing"])
+def test_write_config_saves_cli_environment_names_without_overwriting_reset(
+    local_project, monkeypatch, tmp_path, reset_at
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=${SOURCE}"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
+    local = local_project.child / ".sbx.toml"
+    config_args = []
+    if reset_at == "child":
+        local.write_text("[sbx]\nenv=[]\n")
+    elif reset_at == "parent":
+        source = local_project.source
+        source.write_text(source.read_text() + "env=[]\n")
+    elif reset_at in {"override", "override-existing"}:
+        if reset_at == "override-existing":
+            local.write_text('[sbx]\nname="local-vm"\n')
+        override = tmp_path / "override.toml"
+        override.write_text("[sbx]\nenv=[]\n")
+        config_args = ["--config", str(override)]
+    monkeypatch.setenv("APP_MODE", "development")
+    assert (
+        cli.main(
+            [
+                *config_args,
+                "run",
+                "local-vm",
+                "--write-config",
+                "--no-attach",
+                "--env",
+                "SOURCE",
+                "--env",
+                "APP_MODE",
+                "--env",
+                "SOURCE",
+            ]
+        )
+        == 0
+    )
+    assert list(local_project.creations[0]["env_values"].items()) == [
+        ("SOURCE", "RESOLVED_SECRET_SENTINEL"),
+        ("APP_MODE", "development"),
+    ]
+    text = local.read_text()
+    assert "RESOLVED_SECRET_SENTINEL" not in text
+    assert tomllib.loads(text)["sbx"]["env"] == ([] if reset_at else ["SOURCE", "APP_MODE"])
+    assert cli.load_config()["sbx"]["env"] == (
+        [] if reset_at else ["TOKEN=${SOURCE}", "SOURCE", "APP_MODE"]
+    )
+
+
+@pytest.mark.parametrize("override", ["TOKEN=", "TOKEN=${UNSET_TOKEN_SOURCE}"])
+def test_child_config_cannot_drop_protective_environment_override(
+    local_project, monkeypatch, tmp_path, capsys, override
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "do-not-forward")
+    monkeypatch.delenv("UNSET_TOKEN_SOURCE", raising=False)
+    source = local_project.source
+    source.write_text(source.read_text() + f'env=["{override}"]\n')
+    assert cli.main(["run", "local-vm", "--write-config", "--no-attach"]) == 2
+    assert "declare the intended [sbx].env" in capsys.readouterr().err
+    assert not (local_project.child / ".sbx.toml").exists()
+    assert local_project.calls == []
+
+
+def test_write_config_allows_restored_user_environment_default(
+    local_project, monkeypatch, tmp_path
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "user-value")
+    source = local_project.source
+    source.write_text(source.read_text() + 'env=["TOKEN="]\n')
+    override = tmp_path / "override.toml"
+    override.write_text('[sbx]\nenv=["TOKEN"]\n')
+
+    assert (
+        cli.main(["--config", str(override), "run", "local-vm", "--write-config", "--no-attach"])
+        == 0
+    )
+    assert local_project.creations[0]["env_values"] == {"TOKEN": "user-value"}
+    saved = tomllib.loads((local_project.child / ".sbx.toml").read_text())
+    assert "env" not in saved["sbx"]
+    assert cli.load_config()["sbx"]["env"] == ["TOKEN"]
+
+
+def test_write_config_requires_cli_environment_to_preserve_all_parent_overrides(
+    local_project, monkeypatch, tmp_path, capsys
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=${PRIVATE_TOKEN}", "KEY=${PRIVATE_KEY}"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("PRIVATE_TOKEN", "do-not-forward-token")
+    monkeypatch.setenv("PRIVATE_KEY", "do-not-forward-key")
+    monkeypatch.delenv("TOKEN", raising=False)
+    monkeypatch.delenv("KEY", raising=False)
+    source = local_project.source
+    source.write_text(source.read_text() + 'env=["TOKEN", "KEY"]\n')
+    local = local_project.child / ".sbx.toml"
+    args = ["run", "local-vm", "--write-config", "--no-attach", "--env", "TOKEN"]
+
+    assert cli.main(args) == 2
+    assert "declare the intended [sbx].env" in capsys.readouterr().err
+    assert not local.exists()
+    assert local_project.calls == []
+
+    assert cli.main([*args, "--env", "KEY"]) == 0
+    assert local_project.creations[0]["env_values"] == {"TOKEN": None, "KEY": None}
+    assert tomllib.loads(local.read_text())["sbx"]["env"] == ["TOKEN", "KEY"]
+    assert cli._resolve_env_selection(cli.load_config()["sbx"]) == {"TOKEN": None, "KEY": None}
+
+
+def test_write_config_preserves_parent_reset_without_cli_environment(
+    local_project, monkeypatch, tmp_path
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "do-not-forward")
+    source = local_project.source
+    source.write_text(source.read_text() + "env=[]\n")
+
+    assert cli.main(["run", "local-vm", "--write-config", "--no-attach"]) == 0
+    assert local_project.creations[0]["env_values"] == {}
+    saved = tomllib.loads((local_project.child / ".sbx.toml").read_text())
+    assert saved["sbx"]["env"] == []
+    assert cli.load_config()["sbx"]["env"] == []
