@@ -103,8 +103,9 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
       3. --config PATH, when provided
       4. CLI flags, applied separately by each command
     """
-    nearest_project = project_config = _find_project_config()
+    project_config = _find_project_config()
     paths = [path for path in DEFAULT_CONFIG_PATHS if path.exists()]
+    default_count = len(paths)
     if project_config is not None:
         paths.append(project_config)
     if explicit_path:
@@ -117,7 +118,8 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
     config = ProjectConfig()
     config.project_config = project_config
     user_env: dict[str, str] = {}
-    for path in paths:
+    effective_env: dict[str, str] = {}
+    for index, path in enumerate(paths):
         path = path.expanduser().resolve(strict=False)
         runtime.debug(f"loading config: {path}")
         layer = _read_toml(path)
@@ -128,23 +130,14 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                 guest_setup.validate_env_entries(entries)
             except ConfigError as exc:
                 raise ConfigError(f"{path}: {exc}") from None
-            if path in (nearest_project, project_config):
-                if not entries:
+            if not entries:
+                effective_env.clear()
+                if index >= default_count:
                     config.project_env_reset = True
-                for entry in entries:
-                    destination = entry.partition("=")[0]
-                    if destination in user_env and entry != user_env[destination]:
-                        config.project_env_overrides_defaults = True
-            else:
-                if not entries:
-                    user_env.clear()
-                user_env.update((entry.partition("=")[0], entry) for entry in entries)
-            if entries:
-                inherited = _sbx_config(config).get("env", [])
-                by_destination = {entry.partition("=")[0]: entry for entry in inherited}
-                by_destination.update((entry.partition("=")[0], entry) for entry in entries)
-                entries = list(by_destination.values())
-            sbx["env"] = entries
+            effective_env.update((entry.partition("=")[0], entry) for entry in entries)
+            if index < default_count:
+                user_env = effective_env.copy()
+            sbx["env"] = list(effective_env.values())
         # Normalize each layer before merging so inherited paths keep their own base.
         for key in ("project_path", "image"):
             if sbx.get(key) is not None:
@@ -159,6 +152,9 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                     mounts.append(_config_path(mount, path.parent))
             sbx["mount"] = mounts
         config.update(_deep_merge(config, layer))
+    config.project_env_overrides_defaults = any(
+        effective_env.get(destination) != entry for destination, entry in user_env.items()
+    )
     return config
 
 

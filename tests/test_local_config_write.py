@@ -332,3 +332,42 @@ def test_child_config_cannot_drop_protective_environment_override(
     assert "declare the intended [sbx].env" in capsys.readouterr().err
     assert not (local_project.child / ".sbx.toml").exists()
     assert local_project.calls == []
+
+
+def test_write_config_allows_restored_user_environment_default(
+    local_project, monkeypatch, tmp_path
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "user-value")
+    source = local_project.source
+    source.write_text(source.read_text() + 'env=["TOKEN="]\n')
+    override = tmp_path / "override.toml"
+    override.write_text('[sbx]\nenv=["TOKEN"]\n')
+
+    assert (
+        cli.main(["--config", str(override), "run", "local-vm", "--write-config", "--no-attach"])
+        == 0
+    )
+    assert local_project.creations[0]["env_values"] == {"TOKEN": "user-value"}
+    saved = tomllib.loads((local_project.child / ".sbx.toml").read_text())
+    assert "env" not in saved["sbx"]
+    assert cli.load_config()["sbx"]["env"] == ["TOKEN"]
+
+
+def test_write_config_preserves_parent_reset_without_cli_environment(
+    local_project, monkeypatch, tmp_path
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "do-not-forward")
+    source = local_project.source
+    source.write_text(source.read_text() + "env=[]\n")
+
+    assert cli.main(["run", "local-vm", "--write-config", "--no-attach"]) == 0
+    assert local_project.creations[0]["env_values"] == {}
+    saved = tomllib.loads((local_project.child / ".sbx.toml").read_text())
+    assert saved["sbx"]["env"] == []
+    assert cli.load_config()["sbx"]["env"] == []
