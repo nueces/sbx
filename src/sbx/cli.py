@@ -2275,7 +2275,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         try:
             args.config_data = load_config(args.config)
-            args.gateway_config = gateway.parse_config(args.config_data)
+            gateway_input = args.config_data
+            if "network" in gateway_input and getattr(args, "env", None) is not None:
+                names = guest_setup.validate_env_names(args.env)
+                gateway_input = _deep_merge(
+                    gateway_input, {"sbx": {"env": list(dict.fromkeys(names))}}
+                )
+            args.gateway_config = gateway.parse_config(gateway_input)
         except ConfigError as exc:
             print(f"sbx: {exc}", file=sys.stderr)
             return 2

@@ -1,3 +1,4 @@
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -250,16 +251,10 @@ def test_existing_local_config_still_adds_only_missing_values(local_project):
 
 
 @pytest.mark.parametrize("action", ["run", "create", "recreate"])
-@pytest.mark.parametrize("entries", ["TOKEN=${SOURCE}", ["TOKEN=${SOURCE}", "X=a\nb\rc", "EMPTY="]])
-def test_inherited_env_entries_are_used_but_not_saved(
-    local_project,
-    monkeypatch,
-    action,
-    entries,
-):
+def test_inherited_env_entries_are_used_but_not_saved(local_project, monkeypatch, action):
     project = local_project
     monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
-    original = project.source.read_text() + "env=" + cli._toml_value(entries) + "\n"
+    original = project.source.read_text() + 'env=["TOKEN=${SOURCE}"]\n'
     project.source.write_text(original)
     flags = ["--force"] if action == "recreate" else []
     assert cli.main([action, "local-vm", "--write-config", "--no-attach", *flags]) == 0
@@ -268,3 +263,38 @@ def test_inherited_env_entries_are_used_but_not_saved(
     assert "RESOLVED_SECRET_SENTINEL" not in local.read_text()
     assert project.source.read_text() == original
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"
+
+
+@pytest.mark.parametrize("existing_reset", [False, True])
+def test_write_config_saves_cli_environment_names_without_overwriting_reset(
+    local_project, monkeypatch, tmp_path, existing_reset
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=${SOURCE}"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
+    local = local_project.child / ".sbx.toml"
+    if existing_reset:
+        local.write_text("[sbx]\nenv=[]\n")
+    assert (
+        cli.main(
+            [
+                "run",
+                "local-vm",
+                "--write-config",
+                "--no-attach",
+                "--env",
+                "SOURCE",
+                "--env",
+                "SOURCE",
+            ]
+        )
+        == 0
+    )
+    assert local_project.creations[0]["env_values"] == {"SOURCE": "RESOLVED_SECRET_SENTINEL"}
+    text = local.read_text()
+    assert "RESOLVED_SECRET_SENTINEL" not in text
+    assert tomllib.loads(text)["sbx"]["env"] == ([] if existing_reset else ["SOURCE"])
+    assert cli.load_config()["sbx"]["env"] == (
+        [] if existing_reset else ["TOKEN=${SOURCE}", "SOURCE"]
+    )

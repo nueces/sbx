@@ -198,28 +198,6 @@ def test_environment_layer_precedence_and_reset(project, monkeypatch, tmp_path):
     assert cli.load_config()["sbx"]["env"] == ["TOKEN=lower", "KEEP", "DUP=old"]
 
 
-@pytest.mark.parametrize("selection", [None, ["SOURCE", "SOURCE"]])
-def test_write_config_does_not_copy_inherited_environment(
-    project, tmp_path, monkeypatch, selection
-):
-    user = tmp_path / "user.toml"
-    user.write_text('[sbx]\nenv=["TOKEN=${SOURCE}"]\n')
-    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
-    monkeypatch.setenv("SOURCE", "never-persist-this")
-    project.config.unlink()
-    args = SimpleNamespace(write_config=True, env=selection)
-    values = cli._project_config_values(args, cli.load_config(), vm_name="vm1", agent="pi")
-    cli._write_project_config_values(project.config, values)
-    expected = ["TOKEN=${SOURCE}", "SOURCE"] if selection else ["TOKEN=${SOURCE}"]
-    assert cli.load_config()["sbx"]["env"] == expected
-    text = project.config.read_text()
-    assert "TOKEN" not in text and "never-persist-this" not in text
-    assert ('env = ["SOURCE"]' in text) == bool(selection)
-    project.configure([])
-    cli._write_project_config_values(project.config, values)
-    assert cli.load_config()["sbx"]["env"] == []
-
-
 @pytest.mark.parametrize("action", ["run", "create", "recreate", "shell"])
 def test_commands_resolve_configured_values(project, host_env, action, monkeypatch, tmp_path):
     user = tmp_path / "user.toml"
@@ -267,6 +245,14 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     error = capsys.readouterr().err
     assert "collides" in error and "hidden-value" not in error
     assert project.calls == project.posts == []
+
+    assert cli.main(["run", "--env", "SBX_NETWORK_CREDENTIAL_NAMES"]) == 2
+    assert "collides" in capsys.readouterr().err
+    assert project.calls == project.posts == []
+
+    monkeypatch.setenv("APP_MODE", "from-cli")
+    assert cli.main(["run", "--env", "APP_MODE", "--env", "APP_MODE"]) == 0
+    assert project.posts[-1]["env_values"] == {"APP_MODE": "from-cli"}
 
 
 def test_preset_and_post_setup_share_snapshot_but_next_invocation_refreshes(

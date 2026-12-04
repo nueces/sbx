@@ -168,7 +168,7 @@ argv = ["token"]
     )
 
     assert cli.main(["--config", str(config), "run", "vm1", "--env", "TOKEN", "--no-attach"]) == 2
-    assert "collides with forwarded environment" in capsys.readouterr().err
+    assert "network credential environment collides with forwarded" in capsys.readouterr().err
 
 
 def test_recreate_validates_gateway_socket_path_before_destroying(
