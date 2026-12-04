@@ -265,7 +265,7 @@ def test_inherited_env_entries_are_used_but_not_saved(local_project, monkeypatch
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"
 
 
-@pytest.mark.parametrize("reset_at", [None, "child", "parent", "override"])
+@pytest.mark.parametrize("reset_at", [None, "child", "parent", "override", "override-existing"])
 def test_write_config_saves_cli_environment_names_without_overwriting_reset(
     local_project, monkeypatch, tmp_path, reset_at
 ):
@@ -280,7 +280,9 @@ def test_write_config_saves_cli_environment_names_without_overwriting_reset(
     elif reset_at == "parent":
         source = local_project.source
         source.write_text(source.read_text() + "env=[]\n")
-    elif reset_at == "override":
+    elif reset_at in {"override", "override-existing"}:
+        if reset_at == "override-existing":
+            local.write_text('[sbx]\nname="local-vm"\n')
         override = tmp_path / "override.toml"
         override.write_text("[sbx]\nenv=[]\n")
         config_args = ["--config", str(override)]
@@ -313,3 +315,20 @@ def test_write_config_saves_cli_environment_names_without_overwriting_reset(
     assert cli.load_config()["sbx"]["env"] == (
         [] if reset_at else ["TOKEN=${SOURCE}", "SOURCE", "APP_MODE"]
     )
+
+
+@pytest.mark.parametrize("override", ["TOKEN=", "TOKEN=${UNSET_TOKEN_SOURCE}"])
+def test_child_config_cannot_drop_protective_environment_override(
+    local_project, monkeypatch, tmp_path, capsys, override
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("TOKEN", "do-not-forward")
+    monkeypatch.delenv("UNSET_TOKEN_SOURCE", raising=False)
+    source = local_project.source
+    source.write_text(source.read_text() + f'env=["{override}"]\n')
+    assert cli.main(["run", "local-vm", "--write-config", "--no-attach"]) == 2
+    assert "declare the intended [sbx].env" in capsys.readouterr().err
+    assert not (local_project.child / ".sbx.toml").exists()
+    assert local_project.calls == []

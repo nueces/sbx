@@ -254,6 +254,15 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     assert cli.main(["run", "--env", "APP_MODE", "--env", "APP_MODE"]) == 0
     assert project.posts[-1]["env_values"] == {"APP_MODE": "from-cli"}
 
+    def diagnostic_lines(name, *, configured, include_disabled):
+        assert name == "vm1"
+        assert configured is not None and include_disabled
+        return ["live gateway state"]
+
+    monkeypatch.setattr(cli.gateway, "diagnostic_lines", diagnostic_lines)
+    assert cli.main(["network", "diagnostics", "vm1"]) == 0
+    assert "live gateway state" in capsys.readouterr().out
+
     stop_calls = []
     monkeypatch.setattr(cli, "_stop_gateway", lambda name: stop_calls.append(name) or 0)
     assert cli.main(["stop", "vm1"]) == 0

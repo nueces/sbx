@@ -65,8 +65,10 @@ only the CLI flag itself replaces the full selection for the current run. If the
 new file shadows an ancestor `.sbx.toml`, that ancestor is no longer loaded.
 An explicit `env = []` from the ancestor or the `--config` file is carried into
 the new file, even when the current run uses `--env`, so user defaults stay
-blocked on later runs. Move any
-other entries you still need into the new file.
+blocked on later runs. This also fills a missing `env` key in an existing file.
+If a new file would drop overrides of user-default entries without a reset,
+sbx refuses to write it. Declare the intended `env` selection in the child file
+before retrying. Move any other entries you still need into the new file.
 
 ## Validation and compatibility
 
