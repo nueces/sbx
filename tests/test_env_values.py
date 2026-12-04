@@ -254,14 +254,29 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     assert cli.main(["run", "--env", "APP_MODE", "--env", "APP_MODE"]) == 0
     assert project.posts[-1]["env_values"] == {"APP_MODE": "from-cli"}
 
-    def diagnostic_lines(name, *, configured, include_disabled):
+    def diagnostic_lines(name, *, configured, include_disabled=False):
         assert name == "vm1"
-        assert configured is not None and include_disabled
+        assert configured is not None
         return ["live gateway state"]
 
     monkeypatch.setattr(cli.gateway, "diagnostic_lines", diagnostic_lines)
     assert cli.main(["network", "diagnostics", "vm1"]) == 0
     assert "live gateway state" in capsys.readouterr().out
+
+    def vm_info(args):
+        assert args == ["sandbox", "info", "vm1", "--json"]
+        return SimpleNamespace(
+            returncode=0,
+            stdout='{"data":{"vm":{"name":"vm1","status":"running","backend":"qemu",'
+            '"ip_address":"192.0.2.2","ssh_port":2222}}}',
+        )
+
+    monkeypatch.setattr(cli.network, "run_smolvm_capture", vm_info)
+    monkeypatch.setattr(cli.network, "_tracked_auth_tunnels", lambda name: [])
+    monkeypatch.setattr(cli.network, "_localhost_port_is_listening", lambda port: False)
+    assert cli.main(["network", "status", "vm1"]) == 0
+    output = capsys.readouterr().out
+    assert "Status: running" in output and "live gateway state" in output
 
     stop_calls = []
     monkeypatch.setattr(cli, "_stop_gateway", lambda name: stop_calls.append(name) or 0)

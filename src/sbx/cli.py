@@ -1505,11 +1505,6 @@ def _cmd_start(args: argparse.Namespace, operation: vm_metadata.Lifecycle) -> in
         _arg_or_config(args, "copy_host_credentials", config, "sbx", default=False)
     )
     env_values = _resolve_env_selection(sbx_cfg, args.env)
-    if gateway_config is not None and set(env_values) & (
-        {credential.environment for credential in gateway_config.credentials}
-        | {"SBX_NETWORK_CREDENTIAL_NAMES"}
-    ):
-        raise ConfigError("network credential environment collides with forwarded environment")
     runtime.debug(
         "run options: "
         f"agent={agent!r}, name={getattr(args, 'name', None)!r}, attach={attach!r}, "
@@ -2302,8 +2297,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.func not in {cmd_stop, cmd_remove}:
                 gateway_input = args.config_data
                 if "network" in gateway_input:
-                    if args.func is network.cmd_diagnostics:
-                        # Diagnostics still describe configured policy but do not forward values.
+                    if args.func in {network.cmd_diagnostics, network.cmd_status}:
+                        # State reports describe configured policy but do not forward values.
                         gateway_input = _deep_merge(gateway_input, {"sbx": {"env": []}})
                     elif getattr(args, "env", None) is not None:
                         gateway_input = _deep_merge(gateway_input, {"sbx": {"env": args.env}})
