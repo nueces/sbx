@@ -56,7 +56,7 @@ DEFAULT_CONFIG_PATHS = (Path.home() / ".config" / "sbx" / "config.toml",)
 class ProjectConfig(dict):
     project_config: Path | None = None
     project_env_reset: bool = False
-    project_env_overrides_defaults: bool = False
+    project_env_overrides: tuple[str | None, ...] = ()
 
 
 def _find_project_config() -> Path | None:
@@ -152,8 +152,10 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                     mounts.append(_config_path(mount, path.parent))
             sbx["mount"] = mounts
         config.update(_deep_merge(config, layer))
-    config.project_env_overrides_defaults = any(
-        effective_env.get(destination) != entry for destination, entry in user_env.items()
+    config.project_env_overrides = tuple(
+        effective_env.get(destination)
+        for destination, entry in user_env.items()
+        if effective_env.get(destination) != entry
     )
     return config
 
@@ -246,8 +248,10 @@ def _project_identity(args: argparse.Namespace, config: Mapping[str, Any]) -> di
         local_config = _project_config_path()
         if (
             not local_config.exists()
-            and getattr(config, "project_env_overrides_defaults", False)
             and not getattr(config, "project_env_reset", False)
+            and not set(getattr(config, "project_env_overrides", ())).issubset(
+                getattr(args, "env", None) or ()
+            )
         ):
             raise ConfigError(
                 "writing a new .sbx.toml would drop environment overrides and re-enable user "
@@ -1811,7 +1815,7 @@ def _cmd_shell(args: argparse.Namespace, operation: vm_metadata.Lifecycle) -> in
     if gateway_config is not None:
         gateway.validate_runtime_paths(name)
     try:
-        env_values = _resolve_env_selection(_sbx_config(config))
+        env_values = {} if args.root else _resolve_env_selection(_sbx_config(config))
     except ConfigError as exc:
         print(f"sbx: {exc}", file=sys.stderr)
         return 2
@@ -2293,12 +2297,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.config_data = load_config(args.config)
             if getattr(args, "env", None) is not None:
                 args.env = list(dict.fromkeys(guest_setup.validate_env_names(args.env)))
-            # Stop/remove use saved runtime state, not the next launch's gateway policy.
-            if args.func not in {cmd_stop, cmd_remove}:
+            # Cleanup uses saved runtime state, not the next launch's gateway policy.
+            if args.func not in {cmd_stop, cmd_remove, network.cmd_close_auth_port}:
                 gateway_input = args.config_data
                 if "network" in gateway_input:
-                    if args.func in {network.cmd_diagnostics, network.cmd_status}:
-                        # State reports describe configured policy but do not forward values.
+                    forwards_env = args.func in {cmd_start, cmd_create, cmd_recreate} or (
+                        args.func is cmd_shell and not args.root
+                    )
+                    if not forwards_env:
                         gateway_input = _deep_merge(gateway_input, {"sbx": {"env": []}})
                     elif getattr(args, "env", None) is not None:
                         gateway_input = _deep_merge(gateway_input, {"sbx": {"env": args.env}})

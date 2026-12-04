@@ -356,6 +356,32 @@ def test_write_config_allows_restored_user_environment_default(
     assert cli.load_config()["sbx"]["env"] == ["TOKEN"]
 
 
+def test_write_config_requires_cli_environment_to_preserve_all_parent_overrides(
+    local_project, monkeypatch, tmp_path, capsys
+):
+    user = tmp_path / "user.toml"
+    user.write_text('[sbx]\nenv=["TOKEN=${PRIVATE_TOKEN}", "KEY=${PRIVATE_KEY}"]\n')
+    monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
+    monkeypatch.setenv("PRIVATE_TOKEN", "do-not-forward-token")
+    monkeypatch.setenv("PRIVATE_KEY", "do-not-forward-key")
+    monkeypatch.delenv("TOKEN", raising=False)
+    monkeypatch.delenv("KEY", raising=False)
+    source = local_project.source
+    source.write_text(source.read_text() + 'env=["TOKEN", "KEY"]\n')
+    local = local_project.child / ".sbx.toml"
+    args = ["run", "local-vm", "--write-config", "--no-attach", "--env", "TOKEN"]
+
+    assert cli.main(args) == 2
+    assert "declare the intended [sbx].env" in capsys.readouterr().err
+    assert not local.exists()
+    assert local_project.calls == []
+
+    assert cli.main([*args, "--env", "KEY"]) == 0
+    assert local_project.creations[0]["env_values"] == {"TOKEN": None, "KEY": None}
+    assert tomllib.loads(local.read_text())["sbx"]["env"] == ["TOKEN", "KEY"]
+    assert cli._resolve_env_selection(cli.load_config()["sbx"]) == {"TOKEN": None, "KEY": None}
+
+
 def test_write_config_preserves_parent_reset_without_cli_environment(
     local_project, monkeypatch, tmp_path
 ):

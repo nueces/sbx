@@ -240,7 +240,7 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     user = tmp_path / "user.toml"
     user.write_text('[sbx]\nenv=["SBX_NETWORK_CREDENTIAL_NAMES=hidden-value"]\n')
     monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
-    project.configure(["APP_MODE=development"], "[network]\n")
+    project.configure(["APP_MODE=development"], '[network]\ndefault="allow"\n')
     assert cli.main(["run"]) == 2
     error = capsys.readouterr().err
     assert "collides" in error and "hidden-value" not in error
@@ -256,7 +256,7 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
 
     def diagnostic_lines(name, *, configured, include_disabled=False):
         assert name == "vm1"
-        assert configured is not None
+        assert configured is not None and configured.default == "allow"
         return ["live gateway state"]
 
     monkeypatch.setattr(cli.gateway, "diagnostic_lines", diagnostic_lines)
@@ -277,6 +277,35 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     assert cli.main(["network", "status", "vm1"]) == 0
     output = capsys.readouterr().out
     assert "Status: running" in output and "live gateway state" in output
+
+    closed = []
+    monkeypatch.setattr(cli.network, "close_auth_ports", lambda name: closed.append(name) or True)
+    assert cli.main(["network", "close-auth-port", "vm1"]) == 0
+    assert closed == ["vm1"]
+    assert "Closed auth port tunnel for 'vm1'." in capsys.readouterr().out
+
+    url = "http://127.0.0.1:8123/"
+    ui_calls = []
+    monkeypatch.setattr(cli.gateway, "ui_url", lambda name: ui_calls.append(name) or url)
+    assert cli.main(["network", "ui", "vm1"]) == 0
+    assert ui_calls == ["vm1"]
+    assert capsys.readouterr().out.strip() == url
+
+    assert cli.main(["shell", "vm1"]) == 2
+    assert "collides" in capsys.readouterr().err
+    gateway_configs = []
+    monkeypatch.setattr(
+        cli,
+        "_start_existing_vm_if_needed",
+        lambda *args, **kwargs: gateway_configs.append(kwargs["gateway_config"]) or 0,
+    )
+    monkeypatch.setattr(
+        guest_setup, "resolve_env_entries", lambda entries: pytest.fail("root shell resolved env")
+    )
+    assert cli.main(["shell", "vm1", "--root"]) == 0
+    assert project.posts[-1]["diagnostic_root"] is True
+    assert project.posts[-1]["env_values"] == {}
+    assert len(gateway_configs) == 1 and gateway_configs[0].default == "allow"
 
     stop_calls = []
     monkeypatch.setattr(cli, "_stop_gateway", lambda name: stop_calls.append(name) or 0)
