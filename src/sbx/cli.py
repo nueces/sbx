@@ -126,7 +126,7 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                 guest_setup.validate_env_entries(entries)
             except ConfigError as exc:
                 raise ConfigError(f"{path}: {exc}") from None
-            if path == nearest_project and not entries:
+            if path in (nearest_project, project_config) and not entries:
                 config.project_env_reset = True
             if entries:
                 inherited = _sbx_config(config).get("env", [])

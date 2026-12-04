@@ -265,7 +265,7 @@ def test_inherited_env_entries_are_used_but_not_saved(local_project, monkeypatch
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"
 
 
-@pytest.mark.parametrize("reset_at", [None, "child", "parent"])
+@pytest.mark.parametrize("reset_at", [None, "child", "parent", "override"])
 def test_write_config_saves_cli_environment_names_without_overwriting_reset(
     local_project, monkeypatch, tmp_path, reset_at
 ):
@@ -274,15 +274,21 @@ def test_write_config_saves_cli_environment_names_without_overwriting_reset(
     monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
     monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
     local = local_project.child / ".sbx.toml"
+    config_args = []
     if reset_at == "child":
         local.write_text("[sbx]\nenv=[]\n")
     elif reset_at == "parent":
         source = local_project.source
         source.write_text(source.read_text() + "env=[]\n")
+    elif reset_at == "override":
+        override = tmp_path / "override.toml"
+        override.write_text("[sbx]\nenv=[]\n")
+        config_args = ["--config", str(override)]
     monkeypatch.setenv("APP_MODE", "development")
     assert (
         cli.main(
             [
+                *config_args,
                 "run",
                 "local-vm",
                 "--write-config",

@@ -63,8 +63,9 @@ file and does not overwrite an existing `env` key. If it records explicit
 `--env` names, that saved list merges on later runs like any other project list;
 only the CLI flag itself replaces the full selection for the current run. If the
 new file shadows an ancestor `.sbx.toml`, that ancestor is no longer loaded.
-An explicit ancestor `env = []` is carried into the new file, even when the
-current run uses `--env`, so user defaults stay blocked on later runs. Move any
+An explicit `env = []` from the ancestor or the `--config` file is carried into
+the new file, even when the current run uses `--env`, so user defaults stay
+blocked on later runs. Move any
 other entries you still need into the new file.
 
 ## Validation and compatibility
