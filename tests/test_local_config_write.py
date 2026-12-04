@@ -265,17 +265,21 @@ def test_inherited_env_entries_are_used_but_not_saved(local_project, monkeypatch
     assert project.creations[0]["env_values"]["TOKEN"] == "RESOLVED_SECRET_SENTINEL"
 
 
-@pytest.mark.parametrize("existing_reset", [False, True])
+@pytest.mark.parametrize("reset_at", [None, "child", "parent"])
 def test_write_config_saves_cli_environment_names_without_overwriting_reset(
-    local_project, monkeypatch, tmp_path, existing_reset
+    local_project, monkeypatch, tmp_path, reset_at
 ):
     user = tmp_path / "user.toml"
     user.write_text('[sbx]\nenv=["TOKEN=${SOURCE}"]\n')
     monkeypatch.setattr(cli, "DEFAULT_CONFIG_PATHS", (user,))
     monkeypatch.setenv("SOURCE", "RESOLVED_SECRET_SENTINEL")
     local = local_project.child / ".sbx.toml"
-    if existing_reset:
+    if reset_at == "child":
         local.write_text("[sbx]\nenv=[]\n")
+    elif reset_at == "parent":
+        source = local_project.source
+        source.write_text(source.read_text() + "env=[]\n")
+    monkeypatch.setenv("APP_MODE", "development")
     assert (
         cli.main(
             [
@@ -286,15 +290,20 @@ def test_write_config_saves_cli_environment_names_without_overwriting_reset(
                 "--env",
                 "SOURCE",
                 "--env",
+                "APP_MODE",
+                "--env",
                 "SOURCE",
             ]
         )
         == 0
     )
-    assert local_project.creations[0]["env_values"] == {"SOURCE": "RESOLVED_SECRET_SENTINEL"}
+    assert list(local_project.creations[0]["env_values"].items()) == [
+        ("SOURCE", "RESOLVED_SECRET_SENTINEL"),
+        ("APP_MODE", "development"),
+    ]
     text = local.read_text()
     assert "RESOLVED_SECRET_SENTINEL" not in text
-    assert tomllib.loads(text)["sbx"]["env"] == ([] if existing_reset else ["SOURCE"])
+    assert tomllib.loads(text)["sbx"]["env"] == ([] if reset_at else ["SOURCE", "APP_MODE"])
     assert cli.load_config()["sbx"]["env"] == (
-        [] if existing_reset else ["TOKEN=${SOURCE}", "SOURCE"]
+        [] if reset_at else ["TOKEN=${SOURCE}", "SOURCE", "APP_MODE"]
     )

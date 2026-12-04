@@ -55,6 +55,7 @@ DEFAULT_CONFIG_PATHS = (Path.home() / ".config" / "sbx" / "config.toml",)
 
 class ProjectConfig(dict):
     project_config: Path | None = None
+    project_env_reset: bool = False
 
 
 def _find_project_config() -> Path | None:
@@ -101,7 +102,7 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
       3. --config PATH, when provided
       4. CLI flags, applied separately by each command
     """
-    project_config = _find_project_config()
+    nearest_project = project_config = _find_project_config()
     paths = [path for path in DEFAULT_CONFIG_PATHS if path.exists()]
     if project_config is not None:
         paths.append(project_config)
@@ -125,6 +126,8 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                 guest_setup.validate_env_entries(entries)
             except ConfigError as exc:
                 raise ConfigError(f"{path}: {exc}") from None
+            if path == nearest_project and not entries:
+                config.project_env_reset = True
             if entries:
                 inherited = _sbx_config(config).get("env", [])
                 by_destination = {entry.partition("=")[0]: entry for entry in inherited}
@@ -191,9 +194,7 @@ def _resolve_env_selection(
     sbx_cfg: Mapping[str, Any], cli_names: list[str] | None = None
 ) -> dict[str, str | None]:
     entries = (
-        list(dict.fromkeys(guest_setup.validate_env_names(cli_names)))
-        if cli_names is not None
-        else _list_value(sbx_cfg.get("env"), key="[sbx].env")
+        cli_names if cli_names is not None else _list_value(sbx_cfg.get("env"), key="[sbx].env")
     )
     return guest_setup.resolve_env_entries(entries)
 
@@ -1100,8 +1101,11 @@ def _project_config_values(
         if key in inherited
     }
     values.update(name=vm_name, agent=agent)
-    if getattr(args, "env", None) is not None:
-        values["env"] = list(dict.fromkeys(args.env))
+    if inherit and getattr(config, "project_env_reset", False):
+        # A new project file shadows the ancestor that blocked inherited forwarding.
+        values["env"] = []
+    elif getattr(args, "env", None) is not None:
+        values["env"] = args.env
     for key in (
         "image",
         "memory",
@@ -2275,13 +2279,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         try:
             args.config_data = load_config(args.config)
-            gateway_input = args.config_data
-            if "network" in gateway_input and getattr(args, "env", None) is not None:
-                names = guest_setup.validate_env_names(args.env)
-                gateway_input = _deep_merge(
-                    gateway_input, {"sbx": {"env": list(dict.fromkeys(names))}}
-                )
-            args.gateway_config = gateway.parse_config(gateway_input)
+            if getattr(args, "env", None) is not None:
+                args.env = list(dict.fromkeys(guest_setup.validate_env_names(args.env)))
+            # Stop/remove use saved runtime state, not the next launch's gateway policy.
+            if args.func not in {cmd_stop, cmd_remove}:
+                gateway_input = args.config_data
+                if "network" in gateway_input and getattr(args, "env", None) is not None:
+                    gateway_input = _deep_merge(gateway_input, {"sbx": {"env": args.env}})
+                args.gateway_config = gateway.parse_config(gateway_input)
         except ConfigError as exc:
             print(f"sbx: {exc}", file=sys.stderr)
             return 2

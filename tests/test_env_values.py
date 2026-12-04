@@ -254,6 +254,13 @@ def test_inherited_environment_cannot_collide_with_gateway_managed_names(
     assert cli.main(["run", "--env", "APP_MODE", "--env", "APP_MODE"]) == 0
     assert project.posts[-1]["env_values"] == {"APP_MODE": "from-cli"}
 
+    stop_calls = []
+    monkeypatch.setattr(cli, "_stop_gateway", lambda name: stop_calls.append(name) or 0)
+    assert cli.main(["stop", "vm1"]) == 0
+    assert stop_calls == ["vm1"]
+    assert cli.main(["remove", "vm1", "--force"]) == 0
+    assert project.calls[-1] == "delete"
+
 
 def test_preset_and_post_setup_share_snapshot_but_next_invocation_refreshes(
     project,
