@@ -1205,7 +1205,7 @@ wheels = [
 
 [[package]]
 name = "sbx"
-version = "0.2.6.dev0"
+version = "0.2.6"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },

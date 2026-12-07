@@ -13,7 +13,9 @@ Released installation, on the host:
 **Intel macOS wheel installs:** first follow the [manual cryptography build](docs/install-intel-macos.md) and export `SBX_CRYPTOGRAPHY_WHEEL`. This requires Rust, Xcode tools and OpenSSL, but not Go. Native CI validation of this procedure is pending; the old `v0.2.5` Git command below is unchanged.
 
 ```bash
-uv tool install git+https://github.com/nueces/sbx.git@v0.2.5
+uv tool install https://github.com/nueces/sbx/releases/download/v0.2.6/sbx-0.2.6-py3-none-linux_x86_64.whl
+uv tool install --no-build --with "${SBX_CRYPTOGRAPHY_WHEEL:?}" https://github.com/nueces/sbx/releases/download/v0.2.6/sbx-0.2.6-py3-none-macosx_12_0_x86_64.whl
+uv tool install https://github.com/nueces/sbx/releases/download/v0.2.6/sbx-0.2.6-py3-none-macosx_12_0_arm64.whl
 ```
 
 The release workflow publishes platform wheels for Linux amd64 and macOS amd64/arm64, with no Go requirement. Intel macOS additionally needs the explicit local dependency build linked above; Linux and Apple Silicon use upstream dependency wheels. When the release instructions list three wheel commands, choose only the command matching your host. Existing `v0.2.5` has no wheel assets and still uses its Git installation command; release tooling switches to wheel URLs with the first wheel-producing release.
