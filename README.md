@@ -118,7 +118,7 @@ git_config = true
 env = ["OPENAI_API_KEY", "APP_MODE=development", "SERVICE_TOKEN=${HOST_TOKEN}"]
 ```
 
-- [Environment forwarding](docs/environment-forwarding.md) sends selected **real values** into persistent guest-managed environment; it is not a secret broker. Never commit literal secrets.
+- [Environment forwarding](docs/environment-forwarding.md) sends selected **real values** into persistent guest-managed environment; it is not a secret broker. Never commit literal secrets. **Upgrade warning:** Nonempty project `env` lists now merge with user defaults instead of replacing them. Review user defaults for credentials before upgrading; `env = []` clears the selection but does not erase values already stored in a guest.
 - [Git configuration forwarding](docs/git-config-forwarding.md) copies safe identity/workflow settings, not Git credentials or keys.
 - [Host-side network credentials](docs/network-credentials.md) give the guest placeholders and substitute real values only on authorized HTTPS requests.
 

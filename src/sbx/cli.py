@@ -55,6 +55,8 @@ DEFAULT_CONFIG_PATHS = (Path.home() / ".config" / "sbx" / "config.toml",)
 
 class ProjectConfig(dict):
     project_config: Path | None = None
+    project_env_reset: bool = False
+    project_env_overrides: tuple[str | None, ...] = ()
 
 
 def _find_project_config() -> Path | None:
@@ -103,6 +105,7 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
     """
     project_config = _find_project_config()
     paths = [path for path in DEFAULT_CONFIG_PATHS if path.exists()]
+    default_count = len(paths)
     if project_config is not None:
         paths.append(project_config)
     if explicit_path:
@@ -114,15 +117,27 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
 
     config = ProjectConfig()
     config.project_config = project_config
-    for path in paths:
+    user_env: dict[str, str] = {}
+    effective_env: dict[str, str] = {}
+    for index, path in enumerate(paths):
         path = path.expanduser().resolve(strict=False)
         runtime.debug(f"loading config: {path}")
         layer = _read_toml(path)
         sbx = _section(layer, "sbx")
-        try:
-            guest_setup.validate_env_entries(_list_value(sbx.get("env"), key="[sbx].env"))
-        except ConfigError as exc:
-            raise ConfigError(f"{path}: {exc}") from None
+        if "env" in sbx:
+            try:
+                entries = _list_value(sbx["env"], key="[sbx].env")
+                guest_setup.validate_env_entries(entries)
+            except ConfigError as exc:
+                raise ConfigError(f"{path}: {exc}") from None
+            if not entries:
+                effective_env.clear()
+                if index >= default_count:
+                    config.project_env_reset = True
+            effective_env.update((entry.partition("=")[0], entry) for entry in entries)
+            if index < default_count:
+                user_env = effective_env.copy()
+            sbx["env"] = list(effective_env.values())
         # Normalize each layer before merging so inherited paths keep their own base.
         for key in ("project_path", "image"):
             if sbx.get(key) is not None:
@@ -137,6 +152,11 @@ def load_config(explicit_path: str | None = None) -> ProjectConfig:
                     mounts.append(_config_path(mount, path.parent))
             sbx["mount"] = mounts
         config.update(_deep_merge(config, layer))
+    config.project_env_overrides = tuple(
+        effective_env.get(destination)
+        for destination, entry in user_env.items()
+        if effective_env.get(destination) != entry
+    )
     return config
 
 
@@ -183,9 +203,7 @@ def _resolve_env_selection(
     sbx_cfg: Mapping[str, Any], cli_names: list[str] | None = None
 ) -> dict[str, str | None]:
     entries = (
-        list(dict.fromkeys(guest_setup.validate_env_names(cli_names)))
-        if cli_names is not None
-        else _list_value(sbx_cfg.get("env"), key="[sbx].env")
+        cli_names if cli_names is not None else _list_value(sbx_cfg.get("env"), key="[sbx].env")
     )
     return guest_setup.resolve_env_entries(entries)
 
@@ -227,7 +245,19 @@ def _project_identity(args: argparse.Namespace, config: Mapping[str, Any]) -> di
     explicit = getattr(args, "config", None)
     local_write = bool(getattr(args, "write_config", False))
     if local_write:
-        config_path = _project_config_path().resolve(strict=False)
+        local_config = _project_config_path()
+        if (
+            not local_config.exists()
+            and not getattr(config, "project_env_reset", False)
+            and not set(getattr(config, "project_env_overrides", ())).issubset(
+                getattr(args, "env", None) or ()
+            )
+        ):
+            raise ConfigError(
+                "writing a new .sbx.toml would drop environment overrides and re-enable user "
+                "defaults; declare the intended [sbx].env selection in the child file first"
+            )
+        config_path = local_config.resolve(strict=False)
         root = config_path.parent
         name = getattr(args, "name", None) or _cfg(config, "sbx", "name")
         saved = vm_metadata.load_vm(str(name)) if name else None
@@ -1092,6 +1122,11 @@ def _project_config_values(
         if key in inherited
     }
     values.update(name=vm_name, agent=agent)
+    if getattr(args, "write_config", False) and getattr(config, "project_env_reset", False):
+        # Keep defaults blocked even when the reset source is absent on the next run.
+        values["env"] = []
+    elif getattr(args, "env", None) is not None:
+        values["env"] = args.env
     for key in (
         "image",
         "memory",
@@ -1101,7 +1136,6 @@ def _project_config_values(
         "run_user",
         "mount",
         "writable_mounts",
-        "env",
         "runtime_install",
         "auth_port",
         "auth_provider",
@@ -1475,11 +1509,6 @@ def _cmd_start(args: argparse.Namespace, operation: vm_metadata.Lifecycle) -> in
         _arg_or_config(args, "copy_host_credentials", config, "sbx", default=False)
     )
     env_values = _resolve_env_selection(sbx_cfg, args.env)
-    if gateway_config is not None and set(env_values) & (
-        {credential.environment for credential in gateway_config.credentials}
-        | {"SBX_NETWORK_CREDENTIAL_NAMES"}
-    ):
-        raise ConfigError("network credential environment collides with forwarded environment")
     runtime.debug(
         "run options: "
         f"agent={agent!r}, name={getattr(args, 'name', None)!r}, attach={attach!r}, "
@@ -1786,7 +1815,7 @@ def _cmd_shell(args: argparse.Namespace, operation: vm_metadata.Lifecycle) -> in
     if gateway_config is not None:
         gateway.validate_runtime_paths(name)
     try:
-        env_values = _resolve_env_selection(_sbx_config(config))
+        env_values = {} if args.root else _resolve_env_selection(_sbx_config(config))
     except ConfigError as exc:
         print(f"sbx: {exc}", file=sys.stderr)
         return 2
@@ -2266,7 +2295,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         try:
             args.config_data = load_config(args.config)
-            args.gateway_config = gateway.parse_config(args.config_data)
+            if getattr(args, "env", None) is not None:
+                args.env = list(dict.fromkeys(guest_setup.validate_env_names(args.env)))
+            # Cleanup uses saved runtime state, not the next launch's gateway policy.
+            if args.func not in {cmd_stop, cmd_remove, network.cmd_close_auth_port}:
+                gateway_input = args.config_data
+                if "network" in gateway_input:
+                    forwards_env = args.func in {cmd_start, cmd_create, cmd_recreate} or (
+                        args.func is cmd_shell and not args.root
+                    )
+                    if not forwards_env:
+                        gateway_input = _deep_merge(gateway_input, {"sbx": {"env": []}})
+                    elif getattr(args, "env", None) is not None:
+                        gateway_input = _deep_merge(gateway_input, {"sbx": {"env": args.env}})
+                args.gateway_config = gateway.parse_config(gateway_input)
         except ConfigError as exc:
             print(f"sbx: {exc}", file=sys.stderr)
             return 2
